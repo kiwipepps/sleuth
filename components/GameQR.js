@@ -1,10 +1,11 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
+import { encodeGameCode } from '../utils/gameCode';
 
 export default function GameQR({ gameId, gameName, size = 250 }) {
-    // We encode a JSON string so the scanner knows it's a Sleuth game
-    const qrData = JSON.stringify({ type: 'sleuth-join', id: gameId });
+    // JSON payload so the scanner can tell it's a Sleuth game (see utils/gameCode.js)
+    const qrData = encodeGameCode(gameId);
 
     return (
         <View style={styles.container}>

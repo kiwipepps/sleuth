@@ -67,8 +67,14 @@ export default function PlayScreen({ gameId, onBack, userId }) {
     }, [gameData]);
 
     useEffect(() => {
+        if (gameData?.status !== 'active') return;
+        const statsTimer = setInterval(fetchGlobalStats, 15000);
+        return () => clearInterval(statsTimer);
+    }, [gameData?.status]);
+
+    useEffect(() => {
         if (gameData?.status === 'lobby') {
-            const timer = setTimeout(() => fetchInitialData(), 1500);
+            const timer = setTimeout(() => fetchInitialData({ silent: true }), 3000);
             return () => clearTimeout(timer);
         }
     }, [gameData]);
@@ -98,8 +104,10 @@ export default function PlayScreen({ gameId, onBack, userId }) {
     }, [gameData]);
 
     const handleForceComplete = async () => {
-        await supabase.from('games').update({ status: 'completed' }).eq('id', gameId);
-        setGameData(prev => ({ ...prev, status: 'completed' }));
+        const { data: status } = await supabase.rpc('complete_game_if_expired', { p_game_id: gameId });
+        // The phone's clock can run slightly ahead of the server's; try again shortly.
+        if (status === 'active') return setTimeout(handleForceComplete, 5000);
+        setGameData(prev => ({ ...prev, status: status || 'completed' }));
     };
 
     const endMissionEarly = async () => {
@@ -121,8 +129,8 @@ export default function PlayScreen({ gameId, onBack, userId }) {
         return (reports && reports.length > 0) ? reports[0] : null;
     }
 
-    async function fetchInitialData() {
-        setLoading(true);
+    async function fetchInitialData({ silent = false } = {}) {
+        if (!silent) setLoading(true);
         try {
             const { data: game, error: gErr } = await supabase.from('games').select('*').eq('id', gameId).single();
             if (gErr) throw gErr;
@@ -156,19 +164,16 @@ export default function PlayScreen({ gameId, onBack, userId }) {
     }
 
     async function fetchGlobalStats() {
-        const { data } = await supabase.from('user_missions').select('completed, status').eq('game_id', gameId);
-        if (data) {
-            setGlobalStats({ 
-                total: data.length, 
-                completed: data.filter(m => m.completed).length, 
-                failed: data.filter(m => m.status === 'failed').length 
-            });
+        const { data, error } = await supabase.rpc('get_game_stats', { p_game_id: gameId });
+        if (!error && data) {
+            setGlobalStats({ total: data.total || 0, completed: data.completed || 0, failed: data.failed || 0 });
         }
     }
 
     async function fetchMissions(participantId) {
         const { data } = await supabase.from('user_missions').select('id, mission_library(task_description), completed, status').eq('participant_id', participantId);
         if (data) setMissions(data);
+        return data || [];
     }
 
     async function fetchUserCalloutCount(participantId) {
@@ -207,17 +212,13 @@ export default function PlayScreen({ gameId, onBack, userId }) {
         if (!selectedTarget || !calloutDescription) return Alert.alert("Required", "Select an agent and describe what happened.");
 
         try {
-            const payload = {
-                game_id: gameId,
-                caller_id: activeParticipant.id,
-                target_id: selectedTarget.id, 
-                description: calloutDescription,
-                status: 'pending'
-            };
-
-            const { data, error } = await supabase.from('call_outs').insert([payload]).select();
+            const { error } = await supabase.rpc('file_callout', {
+                p_game_id: gameId,
+                p_caller_id: activeParticipant.id,
+                p_target_id: selectedTarget.id,
+                p_description: calloutDescription,
+            });
             if (error) throw error;
-            if (!data || data.length === 0) return Alert.alert("Permission Denied", "Database blocked the report.");
             
             setUserCalloutCount(prev => prev + 1);
             setCallOutVisible(false);
@@ -257,9 +258,9 @@ export default function PlayScreen({ gameId, onBack, userId }) {
             if (gameData?.is_local) setIsBriefingMode(false);
 
             if (isCorrect) {
-                await fetchMissions(activeParticipant.id);
+                const freshMissions = await fetchMissions(activeParticipant.id);
                 // Check if they actually have missions they can forfeit
-                const availableToFail = missions.filter(m => !m.completed && m.status !== 'failed');
+                const availableToFail = freshMissions.filter(m => !m.completed && m.status !== 'failed');
                 
                 if (availableToFail.length > 0) {
                     setIsSelectingFailure(true); 

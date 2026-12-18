@@ -55,7 +55,7 @@ export default function ProfileScreen({ resetScrollTick, sessionUser }) {
             const authAvatar = sessionUser.user_metadata?.avatar_url || null;
             setAvatarUrl(authAvatar);
 
-            const { data: profileData } = await supabase.from('profiles').select('*').eq('id', sessionUser.id).single();
+            const { data: profileData } = await supabase.from('profiles').select('id, username, first_name, last_name, avatar_url').eq('id', sessionUser.id).maybeSingle();
 
             if (profileData) {
                 setProfile(profileData);
@@ -66,12 +66,16 @@ export default function ProfileScreen({ resetScrollTick, sessionUser }) {
                     await supabase.from('profiles').update({ avatar_url: authAvatar }).eq('id', sessionUser.id);
                 }
             } else {
-                const fallbackName = sessionUser.email.split('@')[0];
-                const { data: newProfile } = await supabase.from('profiles').insert([{
+                // No profile row (signup trigger didn't run): create one. The short
+                // id suffix avoids clashing with an existing username.
+                const base = sessionUser.email.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 10) || 'agent';
+                const fallbackName = `${base}_${sessionUser.id.slice(0, 4)}`;
+                const { data: newProfile, error: insertError } = await supabase.from('profiles').insert([{
                     id: sessionUser.id,
                     username: fallbackName,
                     avatar_url: authAvatar
-                }]).select().single();
+                }]).select('id, username, first_name, last_name, avatar_url').single();
+                if (insertError) throw insertError;
                 setProfile(newProfile);
             }
         } catch (error) {
@@ -135,7 +139,7 @@ export default function ProfileScreen({ resetScrollTick, sessionUser }) {
             const fileExt = asset.uri.split('.').pop();
             const filePath = `${user.id}/${Date.now()}.${fileExt}`;
 
-            const { error: uploadError } = await supabase.storage.from('avatars').upload(filePath, decode(asset.base64), { contentType: `image/${fileExt}`, upsert: true });
+            const { error: uploadError } = await supabase.storage.from('avatars').upload(filePath, decode(asset.base64), { contentType: asset.mimeType || `image/${fileExt === 'jpg' ? 'jpeg' : fileExt}`, upsert: true });
             if (uploadError) throw uploadError;
 
             const { data } = supabase.storage.from('avatars').getPublicUrl(filePath);
@@ -254,7 +258,7 @@ export default function ProfileScreen({ resetScrollTick, sessionUser }) {
             
         if (error) {
             console.error("Error accepting request:", error);
-            Alert.alert("Permission Error", "Could not accept request. Make sure your RLS UPDATE policy is configured!");
+            Alert.alert("Permission Error", "Could not accept the request. Please try again.");
         } else {
             fetchFriends(); // Refresh lists to move them to Active Friends
         }
@@ -267,7 +271,7 @@ export default function ProfileScreen({ resetScrollTick, sessionUser }) {
             
         if (error) {
             console.error("Error declining request:", error);
-            Alert.alert("Permission Error", "Could not decline request. Make sure your RLS DELETE policy is configured!");
+            Alert.alert("Permission Error", "Could not decline the request. Please try again.");
         } else {
             setPendingRequests(prev => prev.filter(req => req.rowId !== rowId));
         }

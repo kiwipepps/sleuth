@@ -33,21 +33,19 @@ export default function SignUpScreen({ onLoginLink }) {
 
     const checkUsername = async (name) => {
         setCheckingUsername(true);
-        const { data, error } = await supabase
-            .from('profiles')
-            .select('username')
-            .eq('username', name.toLowerCase().trim())
-            .maybeSingle(); 
-
-        if (!error) {
-            setIsUsernameAvailable(data ? false : true);
-        }
+        const { data: available, error } = await supabase.rpc('username_available', { p_username: name });
+        if (!error) setIsUsernameAvailable(available === true);
         setCheckingUsername(false);
     };
 
     async function handleSignUp() {
         if (!firstName || !lastName || !username || !email || !password || !confirmPassword) {
             return Alert.alert("Error", "All fields are required to register an agent.");
+        }
+
+        const handle = username.toLowerCase().trim();
+        if (handle.length < 3 || handle.length > 15 || !/^[a-z0-9_]+$/.test(handle)) {
+            return Alert.alert("Error", "Agent Handle must be 3–15 characters: letters, numbers and underscores only.");
         }
 
         if (isUsernameAvailable === false) {
@@ -77,8 +75,11 @@ export default function SignUpScreen({ onLoginLink }) {
             });
 
             if (error) {
-                if (error.code === '23505') {
-                    throw new Error("Handle taken. Please choose another.");
+                // A duplicate username fails inside the signup trigger, which Supabase
+                // reports as a generic "Database error saving new user".
+                if (error.code === '23505' || /database error saving new user/i.test(error.message || '')) {
+                    setIsUsernameAvailable(false);
+                    throw new Error("That Agent Handle was just taken. Please choose another.");
                 }
                 throw error;
             }

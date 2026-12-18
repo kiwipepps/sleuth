@@ -11,6 +11,10 @@ export default function DebriefScreen({ gameId, onBack }) {
     useEffect(() => {
         const fetchResults = async () => {
             try {
+                // 0. Make sure an expired game is marked completed, so everyone's
+                //    missions become visible for scoring
+                await supabase.rpc('complete_game_if_expired', { p_game_id: gameId });
+
                 // 1. Check if the game is local or online
                 const { data: game } = await supabase
                     .from('games')

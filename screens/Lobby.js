@@ -28,9 +28,15 @@ export default function Lobby({ gameId, isHost, onBack, userId }) {
         const participantSub = supabase.channel(`lobby-${gameId}`)
             .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'game_participants', filter: `game_id=eq.${gameId}` }, 
             (payload) => {
-                fetchNewParticipantProfile(payload.new.user_id, payload.new.id);
+                fetchNewParticipantProfile(payload.new.user_id, payload.new.id, payload.new.is_ready);
             })
-            .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'game_participants', filter: `game_id=eq.${gameId}` }, 
+            .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'game_participants', filter: `game_id=eq.${gameId}` },
+            (payload) => {
+                // An invited agent accepted
+                setParticipants(prev => prev.map(p => p.id === payload.new.id ? { ...p, is_ready: payload.new.is_ready } : p));
+            })
+            // DELETE events can't be filtered by game_id, so match on the row id
+            .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'game_participants' },
             (payload) => {
                 setParticipants(prev => prev.filter(p => p.id !== payload.old.id));
             }).subscribe();
@@ -71,10 +77,10 @@ export default function Lobby({ gameId, isHost, onBack, userId }) {
         }
     };
 
-    const fetchNewParticipantProfile = async (userId, participantId) => {
+    const fetchNewParticipantProfile = async (userId, participantId, isReady) => {
         setParticipants(prev => {
             if (prev.some(p => p.id === participantId)) return prev;
-            return [...prev, { id: participantId, user_id: userId, profiles: { username: 'Loading...' } }];
+            return [...prev, { id: participantId, user_id: userId, is_ready: isReady, profiles: { username: 'Loading...' } }];
         });
 
         const { data: profile } = await supabase.from('profiles').select('username, avatar_url').eq('id', userId).single();
@@ -114,7 +120,7 @@ export default function Lobby({ gameId, isHost, onBack, userId }) {
             if (error) throw error;
 
             if (!data || data.length === 0) {
-                return Alert.alert("Permission Denied", "Database blocked the invite. Check your RLS INSERT policies!");
+                return Alert.alert("Permission Denied", "Invites can only be sent while the Operation is in the lobby.");
             }
         } catch (err) {
             console.error("Invite Error:", err);
@@ -138,7 +144,7 @@ export default function Lobby({ gameId, isHost, onBack, userId }) {
             // Catch RLS blocks
             if (!data || data.length === 0) {
                 fetchInitialData(); // Revert the UI
-                Alert.alert("Permission Denied", "Database blocked the removal. Check your RLS policies!");
+                Alert.alert("Permission Denied", "Only the host can remove agents.");
             }
         } catch (err) {
             fetchInitialData(); // Revert the UI on error
@@ -148,8 +154,20 @@ export default function Lobby({ gameId, isHost, onBack, userId }) {
     };
 
     const handleStartGame = async () => {
-        if (participants.length < 2) return Alert.alert("Not Enough Agents", "You need at least 2 agents to start.");
+        const readyCount = participants.filter(p => p.is_ready === true).length;
+        if (readyCount < 2) return Alert.alert("Not Enough Agents", "You need at least 2 agents who have joined. Pending invites don't count.");
+        const pendingCount = participants.length - readyCount;
+        if (pendingCount > 0) {
+            return Alert.alert(
+                "Start Without Pending Agents?",
+                `${pendingCount} invited agent${pendingCount === 1 ? " hasn't" : "s haven't"} accepted yet. They'll be removed from this Operation.`,
+                [{ text: "Wait", style: "cancel" }, { text: "Start", onPress: startGame }]
+            );
+        }
+        startGame();
+    };
 
+    const startGame = async () => {
         try {
             setLoading(true);
             const { error } = await supabase.rpc('start_game', { p_game_id: gameId });
@@ -180,7 +198,7 @@ export default function Lobby({ gameId, isHost, onBack, userId }) {
             </View>
 
             <View style={styles.qrSection}>
-                <GameQR gameId={gameId} gameName={game?.name} size={125} />
+                <GameQR gameId={gameId} gameName={game?.game_name} size={125} />
                 {!isHost && (
                     <Text style={styles.waitingText}>Waiting for Host to start...</Text>
                 )}
@@ -228,6 +246,9 @@ export default function Lobby({ gameId, isHost, onBack, userId }) {
                                     </View>
                                 )}
                                 <Text style={styles.agentName}>{item.profiles?.username || 'Unknown Agent'}</Text>
+                                {item.is_ready !== true && (
+                                    <Text style={styles.pendingText}>PENDING</Text>
+                                )}
                                 
                                 {game.host_id === item.user_id ? (
                                     <View style={styles.hostBadge}><Text style={styles.hostBadgeText}>HOST</Text></View>
@@ -296,6 +317,7 @@ export default function Lobby({ gameId, isHost, onBack, userId }) {
 }
 
 const styles = StyleSheet.create({
+    pendingText: { fontSize: 11, fontWeight: '800', color: '#aaa', letterSpacing: 1, marginRight: 10 },
     container: { flex: 1, backgroundColor: '#fdfdfd' },
     center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
     header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingBottom: 10 },

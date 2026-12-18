@@ -11,6 +11,7 @@ import { supabase } from '../supabase';
 import ProfileScreen from './ProfileScreen';
 import TutorialModal from '../components/TutorialModal';
 import GameTimer from '../components/GameTimer';
+import { parseGameCode } from '../utils/gameCode';
 
 const screenWidth = Dimensions.get("window").width;
 
@@ -57,12 +58,10 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
         }
     };
 
+    // The server ends expired games (every minute via pg_cron); this just nudges
+    // it straight away. Any player can call it, not only the host.
     const handleAutoArchive = async (gameId) => {
-        await supabase
-            .from('games')
-            .update({ status: 'completed' })
-            .eq('id', gameId)
-            .eq('status', 'active'); 
+        await supabase.rpc('complete_game_if_expired', { p_game_id: gameId });
     };
 
     const fetchUserGames = async (currentUserId) => {
@@ -162,7 +161,7 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
             if (error) throw error;
 
             if (!data || data.length === 0) {
-                return Alert.alert("Permission Denied", "Database blocked the update. Check your RLS UPDATE policy!");
+                return Alert.alert("Permission Denied", "This invitation is no longer available.");
             }
 
             // Optimistically update the UI to instantly move it to "My Operations"
@@ -185,13 +184,7 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
 
     const handleDeclineInvite = async (gameId) => {
         try {
-            // Delete user_missions FIRST in case the game already started and tasks were generated
-            await supabase.from('user_missions')
-                .delete()
-                .eq('game_id', gameId)
-                .eq('user_id', userId);
-
-            // Then remove them from the participant lobby
+            // Removing the participant row cascades to its missions and callouts.
             const { error } = await supabase.from('game_participants')
                 .delete()
                 .eq('game_id', gameId)
@@ -223,35 +216,18 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
         setScanned(true);
         
         try {
-            const { data: game, error: gameErr } = await supabase.from('games').select('*').eq('id', data).single();
-            if (gameErr || !game) throw new Error("Invalid or expired Operation Code.");
-            if (game.status !== 'lobby') throw new Error("This Operation has already begun or ended.");
+            const gameId = parseGameCode(data);
+            if (!gameId) throw new Error("That isn't a Sleuth Operation code.");
 
-            const { data: existingParticipant } = await supabase
-                .from('game_participants')
-                .select('id')
-                .eq('game_id', data)
-                .eq('user_id', userId)
-                .maybeSingle();
-
-            if (existingParticipant) {
-                setScannerVisible(false);
-                Alert.alert("Already Joined", "You are already in this Operation.");
-                onJoinGame(data, 'lobby', game.host_id);
-                return;
-            }
-
-            const { error: insertErr } = await supabase.from('game_participants').insert([{
-                game_id: data,
-                user_id: userId,
-                is_ready: true 
-            }]);
-
-            if (insertErr) throw insertErr;
+            // join_game checks the game is joinable and adds you in one step.
+            const { data: result, error } = await supabase.rpc('join_game', { p_game_id: gameId });
+            if (error) throw new Error(error.message || "Could not join the Operation.");
 
             setScannerVisible(false);
-            onJoinGame(data, 'lobby', game.host_id);
-            
+            if (result.already_joined) Alert.alert("Already Joined", "You are already in this Operation.");
+            const route = result.status === 'active' ? 'play' : result.status === 'completed' ? 'debrief' : 'lobby';
+            onJoinGame(gameId, route, result.host_id);
+            fetchUserGames(userId);
         } catch (err) {
             Alert.alert("Scan Failed", err.message || "Could not join the Operation.");
             setTimeout(() => setScanned(false), 2000); 

@@ -1,5 +1,4 @@
 import React, { useState, useRef } from 'react';
-import { shuffleArray } from '../utils/shuffle';
 import {
     Modal, View, Text, StyleSheet, TextInput, TouchableOpacity,
     ScrollView, Image, Switch, Alert, KeyboardAvoidingView, Platform, StatusBar
@@ -60,7 +59,7 @@ export default function GameSetupModal({ visible, onClose, onCreated, userId }) 
             const { error: uploadError } = await supabase.storage
                 .from('game-covers')
                 .upload(filePath, decode(asset.base64), {
-                    contentType: `image/${fileExt}`,
+                    contentType: asset.mimeType || `image/${fileExt === 'jpg' ? 'jpeg' : fileExt}`,
                     upsert: true
                 });
             if (uploadError) throw uploadError;
@@ -78,58 +77,53 @@ export default function GameSetupModal({ visible, onClose, onCreated, userId }) 
     };
 
     const finalizeGame = async () => {
+        if (isLocal && localPlayers.filter(name => name.trim() !== '').length < 2) {
+            return Alert.alert("Not Enough Agents", "Add at least 2 player names to start a local game.");
+        }
         setLoading(true);
         try {
             let publicImageUrl = image ? await uploadCoverImage(image) : null;
+
+            if (isLocal) {
+                // One server call creates the game, players and missions together,
+                // so a failure can't leave a half-built game behind.
+                const { data: gameId, error } = await supabase.rpc('create_local_game', {
+                    p_game_name: gameName,
+                    p_cover_image: publicImageUrl,
+                    p_end_time: endDate.toISOString(),
+                    p_pack_id: selectedPack.id,
+                    p_mission_limit: missionCount,
+                    p_callout_limit: calloutCount,
+                    p_player_names: localPlayers,
+                });
+                if (error) throw error;
+                onCreated(gameId, 'local-reveal', userId);
+                resetForm();
+                return;
+            }
+
             const { data: game, error: gameError } = await supabase.from('games').insert([{
                 host_id: userId,
                 game_name: gameName,
                 cover_image: publicImageUrl,
-                is_local: isLocal,
+                is_local: false,
                 end_time: endDate.toISOString(),
                 pack_id: selectedPack.id,
                 mission_limit: missionCount,
                 callout_limit: calloutCount,
-                status: isLocal ? 'active' : 'lobby'
+                status: 'lobby'
             }]).select().single();
-
             if (gameError) throw gameError;
 
-            if (isLocal) {
-                const participantEntries = localPlayers.filter(name => name.trim() !== '').map(name => ({ game_id: game.id, manual_name: name }));
+            // The host joins their own game as ready
+            const { error: hostError } = await supabase.from('game_participants').insert([{
+                game_id: game.id,
+                user_id: userId,
+                is_ready: true
+            }]);
+            if (hostError) throw hostError;
 
-                if (participantEntries.length < 2) {
-                    await supabase.from('games').delete().eq('id', game.id);
-                    setLoading(false);
-                    return Alert.alert("Not Enough Agents", "Add at least 2 player names to start a local game.");
-                }
-
-                const { data: participants } = await supabase.from('game_participants').insert(participantEntries).select();
-                const { data: missionPool } = await supabase.from('mission_library').select('id').eq('pack_id', selectedPack.id);
-
-                const assignmentPromises = participants.map(participant => {
-                    const shuffled = shuffleArray(missionPool);
-                    const selected = shuffled.slice(0, missionCount);
-                    const missionEntries = selected.map(m => ({
-                        game_id: game.id,
-                        participant_id: participant.id,
-                        user_id: participant.user_id,
-                        mission_id: m.id,
-                        completed: false
-                    }));
-                    return supabase.from('user_missions').insert(missionEntries);
-                });
-                await Promise.all(assignmentPromises);
-                onCreated(game.id, 'local-reveal', userId);
-            } else {
-                // FIX: explicitly set is_ready to true for the host!
-                await supabase.from('game_participants').insert([{ 
-                    game_id: game.id, 
-                    user_id: userId,
-                    is_ready: true 
-                }]);
-                onCreated(game.id, 'lobby', userId);
-            }
+            onCreated(game.id, 'lobby', userId);
             resetForm();
         } catch (e) {
             Alert.alert("Error", e.message);
