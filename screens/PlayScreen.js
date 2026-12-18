@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
     View, Text, StyleSheet, TouchableOpacity, Modal, TextInput,
-    FlatList, ActivityIndicator, Alert, ScrollView, StatusBar, Dimensions,
+    FlatList, ActivityIndicator, ScrollView, StatusBar, Dimensions,
     KeyboardAvoidingView, Platform, Image
 } from 'react-native';
+import { Alert } from '../utils/alert';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { PieChart } from 'react-native-chart-kit';
@@ -11,7 +12,16 @@ import { supabase } from '../supabase';
 
 const screenWidth = Dimensions.get("window").width;
 
-export default function PlayScreen({ gameId, onBack, userId }) {
+export default function PlayScreen({ gameId, onBack, onGameEnd, userId }) {
+    // Send everyone to the debrief once, however the game ends
+    // (timer, host ending early, or the server's every-minute check).
+    const endedRef = useRef(false);
+    const goToDebrief = () => {
+        if (endedRef.current) return;
+        endedRef.current = true;
+        (onGameEnd || onBack)();
+    };
+
     const insets = useSafeAreaInsets();
     const [loading, setLoading] = useState(true);
     const [gameData, setGameData] = useState(null);
@@ -37,6 +47,17 @@ export default function PlayScreen({ gameId, onBack, userId }) {
     useEffect(() => {
         if (gameId) fetchInitialData();
     }, [gameId, userId]);
+
+    // Watch this game's status so every player moves on when it ends
+    useEffect(() => {
+        if (!gameId) return;
+        const statusSub = supabase.channel(`play-status-${gameId}`)
+            .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${gameId}` },
+            (payload) => {
+                if (payload.new.status === 'completed') goToDebrief();
+            }).subscribe();
+        return () => supabase.removeChannel(statusSub);
+    }, [gameId]);
 
     useEffect(() => {
         if (!gameData) return;
@@ -108,6 +129,7 @@ export default function PlayScreen({ gameId, onBack, userId }) {
         // The phone's clock can run slightly ahead of the server's; try again shortly.
         if (status === 'active') return setTimeout(handleForceComplete, 5000);
         setGameData(prev => ({ ...prev, status: status || 'completed' }));
+        goToDebrief();
     };
 
     const endMissionEarly = async () => {
@@ -115,7 +137,7 @@ export default function PlayScreen({ gameId, onBack, userId }) {
             { text: "Cancel", style: "cancel" },
             { text: "End Mission", style: "destructive", onPress: async () => {
                 await supabase.from('games').update({ status: 'completed' }).eq('id', gameId);
-                onBack();
+                goToDebrief();
             }}
         ]);
     };
@@ -137,6 +159,7 @@ export default function PlayScreen({ gameId, onBack, userId }) {
             const { data: parts, error: pErr } = await supabase.from('game_participants').select('*, profiles(username)').eq('game_id', gameId);
             if (pErr) throw pErr;
 
+            if (game.status === 'completed') return goToDebrief();
             setGameData(game);
             setParticipants(parts);
             await fetchGlobalStats();
@@ -500,14 +523,15 @@ export default function PlayScreen({ gameId, onBack, userId }) {
                             </Text> reported you for:{"\n\n"}
                             "{pendingAccusation?.description}"
                         </Text>
-                        <Text style={{textAlign: 'center', fontWeight: 'bold', marginBottom: 20}}>Is this correct?</Text>
-                        
+                        <Text style={{textAlign: 'center', fontWeight: 'bold', marginBottom: 6}}>Did they catch you?</Text>
+                        <Text style={{textAlign: 'center', color: '#888', fontSize: 13, marginBottom: 20}}>If you admit it, you'll forfeit one of your missions.</Text>
+
                         <View style={styles.modalActionRow}>
-                            <TouchableOpacity style={[styles.modalActionBtn, {backgroundColor: '#4CAF50'}]} onPress={() => handleResolveAccusation(false)}>
-                                <Text style={{color: '#fff', fontWeight: 'bold'}}>No</Text>
+                            <TouchableOpacity style={[styles.modalActionBtn, {backgroundColor: '#eee'}]} onPress={() => handleResolveAccusation(false)}>
+                                <Text style={{color: '#000', fontWeight: 'bold'}}>No, wrong call</Text>
                             </TouchableOpacity>
-                            <TouchableOpacity style={[styles.modalActionBtn, {backgroundColor: '#ff3b30'}]} onPress={() => handleResolveAccusation(true)}>
-                                <Text style={{color: '#fff', fontWeight: 'bold'}}>Yes</Text>
+                            <TouchableOpacity style={[styles.modalActionBtn, {backgroundColor: '#000'}]} onPress={() => handleResolveAccusation(true)}>
+                                <Text style={{color: '#fff', fontWeight: 'bold'}}>Yes, I was caught</Text>
                             </TouchableOpacity>
                         </View>
                     </View>

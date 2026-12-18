@@ -29,7 +29,7 @@ export default function DebriefScreen({ gameId, onBack }) {
                         id,
                         manual_name,
                         profiles(username),
-                        user_missions(completed)
+                        user_missions(id, completed, status, mission_library(task_description))
                     `)
                     .eq('game_id', gameId);
 
@@ -41,7 +41,8 @@ export default function DebriefScreen({ gameId, onBack }) {
                             ? (p.manual_name || 'Unknown Agent')
                             : (p.profiles?.username || 'Unknown Agent'),
                         score: p.user_missions?.filter(m => m.completed).length || 0,
-                        total: p.user_missions?.length || 0
+                        total: p.user_missions?.length || 0,
+                        missions: p.user_missions || []
                     })).sort((a, b) => b.score - a.score);
                     
                     setResults(processed);
@@ -88,6 +89,22 @@ export default function DebriefScreen({ gameId, onBack }) {
                                 {item.total > 0 ? Math.round((item.score / item.total) * 100) : 0}%
                             </Text>
                         </View>
+                        {item.missions.length > 0 && (
+                            <View style={styles.missionList}>
+                                {item.missions.map(m => (
+                                    <View key={m.id} style={styles.missionRow}>
+                                        <Ionicons
+                                            name={m.status === 'failed' ? 'close-circle' : m.completed ? 'checkmark-circle' : 'ellipse-outline'}
+                                            size={18}
+                                            color={m.status === 'failed' ? '#ff3b30' : m.completed ? '#4CAF50' : '#bbb'}
+                                        />
+                                        <Text style={[styles.missionText, m.status === 'failed' && styles.missionFailed]}>
+                                            {m.mission_library?.task_description}
+                                        </Text>
+                                    </View>
+                                ))}
+                            </View>
+                        )}
                     </View>
                 )}
                 ListEmptyComponent={
@@ -101,6 +118,10 @@ export default function DebriefScreen({ gameId, onBack }) {
 }
 
 const styles = StyleSheet.create({
+    missionList: { width: '100%', marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#eee', gap: 8 },
+    missionRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+    missionText: { flex: 1, fontSize: 14, color: '#333' },
+    missionFailed: { color: '#aaa', textDecorationLine: 'line-through' },
     container: { flex: 1, backgroundColor: '#fff' },
     header: { flexDirection: 'row', justifyContent: 'space-between', padding: 25, alignItems: 'center' },
     headerLabel: { fontSize: 12, fontWeight: '700', color: '#aaa', textTransform: 'uppercase' },
@@ -108,6 +129,7 @@ const styles = StyleSheet.create({
     closeBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#f0f0f0', justifyContent: 'center', alignItems: 'center' },
     card: { 
         flexDirection: 'row', 
+        flexWrap: 'wrap',
         padding: 20, 
         backgroundColor: '#f9f9f9', 
         borderRadius: 20, 

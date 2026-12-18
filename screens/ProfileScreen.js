@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
     View, Text, StyleSheet, TouchableOpacity, Image, 
-    ActivityIndicator, Alert, TextInput, ScrollView, Modal, KeyboardAvoidingView, Platform
+    ActivityIndicator, TextInput, ScrollView, Modal, KeyboardAvoidingView, Platform
 } from 'react-native';
+import { Alert } from '../utils/alert';
 import * as ImagePicker from 'expo-image-picker';
 import { decode } from 'base64-arraybuffer';
 import { Ionicons } from '@expo/vector-icons';
@@ -280,7 +281,7 @@ export default function ProfileScreen({ resetScrollTick, sessionUser }) {
     const handleSignOut = async () => {
         Alert.alert("Sign Out", "Are you sure you want to log out?", [
             { text: "Cancel", style: "cancel" },
-            { text: "Sign Out", style: "destructive", onPress: async () => await supabase.auth.signOut() }
+            { text: "Sign Out", style: "destructive", onPress: async () => await supabase.auth.signOut({ scope: 'local' }) }  // only this device
         ]);
     };
 

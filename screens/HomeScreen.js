@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import {
     View, Text, StyleSheet, FlatList, TouchableOpacity,
-    Image, ActivityIndicator, RefreshControl, Platform, StatusBar, Alert, Dimensions, Modal
+    Image, ActivityIndicator, RefreshControl, Platform, Linking, StatusBar, Dimensions, Modal
 } from 'react-native';
+import { Alert } from '../utils/alert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -200,15 +201,13 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
         }
     };
 
+    // Always open the scanner; if camera access is missing it asks inside the modal.
     const openScanner = async () => {
-        if (!permission?.granted) {
-            const { granted } = await requestPermission();
-            if (!granted) {
-                return Alert.alert("Permission Required", "Camera access is needed to scan Operation codes.");
-            }
-        }
         setScanned(false);
         setScannerVisible(true);
+        if (!permission?.granted && permission?.canAskAgain !== false) {
+            await requestPermission();
+        }
     };
 
     const handleBarCodeScanned = async ({ type, data }) => {
@@ -430,25 +429,46 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
                 {/* SCANNER MODAL */}
                 <Modal visible={isScannerVisible} animationType="slide" transparent={false}>
                     <View style={styles.scannerContainer}>
-                        {isScannerVisible && permission?.granted && (
-                            <CameraView 
-                                style={StyleSheet.absoluteFillObject} 
+                        {isScannerVisible && permission?.granted ? (
+                            <CameraView
+                                style={StyleSheet.absoluteFillObject}
                                 facing="back"
                                 onBarcodeScanned={scanned ? undefined : handleBarCodeScanned}
                                 barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
+                                onMountError={(e) => Alert.alert("Camera Error", e?.message || "The camera couldn't start.")}
                             />
-                        )}
+                        ) : isScannerVisible ? (
+                            <View style={styles.permissionBox}>
+                                <Ionicons name="camera-outline" size={56} color="#fff" />
+                                <Text style={styles.permissionTitle}>Camera access needed</Text>
+                                <Text style={styles.permissionText}>
+                                    {permission?.canAskAgain === false
+                                        ? "Camera access is turned off for this app. Turn it on in Settings to scan Operation codes."
+                                        : "Allow camera access to scan an Operation code."}
+                                </Text>
+                                <TouchableOpacity
+                                    style={styles.permissionBtn}
+                                    onPress={() => (permission?.canAskAgain === false ? Linking.openSettings() : requestPermission())}
+                                >
+                                    <Text style={styles.permissionBtnText}>
+                                        {permission?.canAskAgain === false ? "Open Settings" : "Allow Camera"}
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
+                        ) : null}
                         
-                        <SafeAreaView style={styles.scannerOverlay}>
-                            <View style={styles.scannerHeader}>
+                        <SafeAreaView style={styles.scannerOverlay} pointerEvents="box-none">
+                            <View style={styles.scannerHeader} pointerEvents="box-none">
                                 <TouchableOpacity onPress={() => setScannerVisible(false)} style={styles.scannerCloseBtn}>
                                     <Ionicons name="close" size={30} color="#fff" />
                                 </TouchableOpacity>
                             </View>
-                            <View style={styles.scannerTargetArea}>
-                                <View style={styles.targetBox} />
-                                <Text style={styles.scannerInstruction}>Scan an Operation Code to join</Text>
-                            </View>
+                            {permission?.granted && (
+                                <View style={styles.scannerTargetArea} pointerEvents="none">
+                                    <View style={styles.targetBox} />
+                                    <Text style={styles.scannerInstruction}>Scan an Operation Code to join</Text>
+                                </View>
+                            )}
                         </SafeAreaView>
                     </View>
                 </Modal>
@@ -517,6 +537,11 @@ const styles = StyleSheet.create({
     emptySub: { fontSize: 14, color: '#aaa', textAlign: 'center', marginTop: 10 },
 
     scannerContainer: { flex: 1, backgroundColor: '#000' },
+    permissionBox: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center', padding: 40 },
+    permissionTitle: { color: '#fff', fontSize: 20, fontWeight: '800', marginTop: 15 },
+    permissionText: { color: '#ccc', fontSize: 15, textAlign: 'center', marginTop: 10, marginBottom: 25 },
+    permissionBtn: { backgroundColor: '#fff', paddingVertical: 14, paddingHorizontal: 30, borderRadius: 14 },
+    permissionBtnText: { color: '#000', fontWeight: '800', fontSize: 16 },
     scannerOverlay: { flex: 1, justifyContent: 'space-between' },
     scannerHeader: { flexDirection: 'row', justifyContent: 'flex-end', padding: 20 },
     scannerCloseBtn: { width: 44, height: 44, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 22, justifyContent: 'center', alignItems: 'center' },

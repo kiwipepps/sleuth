@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
+import { Alert } from '../utils/alert';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../supabase';
@@ -61,7 +62,7 @@ export default function LocalRevealScreen({ gameId, onFinish }) {
                 onFinish(); 
             } catch (err) {
                 setLoading(false);
-                alert("Failed to start operation.");
+                Alert.alert("Error", "Failed to start operation.");
             }
         }
     };

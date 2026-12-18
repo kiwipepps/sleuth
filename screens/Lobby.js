@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { 
     View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, 
-    FlatList, Alert, Image, TextInput, KeyboardAvoidingView, Platform 
+    FlatList, Image, TextInput, KeyboardAvoidingView, Platform 
 } from 'react-native';
+import { Alert } from '../utils/alert';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import GameQR from '../components/GameQR';

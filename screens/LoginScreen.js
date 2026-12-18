@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import {
     StyleSheet, Text, View, TextInput, TouchableOpacity,
-    ActivityIndicator, Alert, KeyboardAvoidingView, Platform
+    ActivityIndicator, KeyboardAvoidingView, Platform
 } from 'react-native';
+import { Alert } from '../utils/alert';
 import { supabase } from '../supabase';
 
 export default function LoginScreen({ onSignUpLink }) {

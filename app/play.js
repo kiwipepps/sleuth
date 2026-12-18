@@ -19,6 +19,7 @@ export default function PlayRoute() {
       gameId={gameId}
       userId={userId}
       onBack={() => router.back()}
+      onGameEnd={() => router.replace({ pathname: '/debrief', params: { gameId } })}
     />
   );
 }

@@ -1,8 +1,9 @@
 import React, { useState, useRef } from 'react';
 import {
     Modal, View, Text, StyleSheet, TextInput, TouchableOpacity,
-    ScrollView, Image, Switch, Alert, KeyboardAvoidingView, Platform, StatusBar
+    ScrollView, Image, Switch, KeyboardAvoidingView, Platform, StatusBar
 } from 'react-native';
+import { Alert } from '../utils/alert';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import DateTimePicker from '@react-native-community/datetimepicker';
