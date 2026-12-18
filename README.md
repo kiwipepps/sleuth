@@ -2,7 +2,7 @@
 
 A real-world social deduction game. Each player gets secret missions to pull off in plain sight; other players can call them out. The player who completes the most missions before the deadline wins.
 
-Built with Expo (SDK 54) + expo-router, backed by Supabase (auth, Postgres, realtime, storage).
+Built with Expo (SDK 58) + expo-router, backed by Supabase (auth, Postgres, realtime, storage).
 
 ## Run it
 

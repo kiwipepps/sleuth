@@ -259,7 +259,7 @@ export default function GameSetupModal({ visible, onClose, onCreated, userId }) 
                                             value={endDate}
                                             mode="datetime"
                                             display={Platform.OS === 'ios' ? "spinner" : "default"}
-                                            onChange={(e, date) => { if (date) setEndDate(date); }}
+                                            onValueChange={(e, date) => { if (date) setEndDate(date); }}
                                         />
                                     </View>
                                 )}
