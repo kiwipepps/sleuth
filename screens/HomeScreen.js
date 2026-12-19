@@ -1,18 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
     View, Text, StyleSheet, FlatList, TouchableOpacity,
-    Image, ActivityIndicator, RefreshControl, Platform, Linking, StatusBar, Dimensions, Modal
+    Image, ActivityIndicator, RefreshControl, Platform, StatusBar, Dimensions
 } from 'react-native';
 import { Alert } from '../utils/alert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { useFocusEffect, useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../supabase';
 import ProfileScreen from './ProfileScreen';
 import TutorialModal from '../components/TutorialModal';
 import GameTimer from '../components/GameTimer';
-import { parseGameCode } from '../utils/gameCode';
 
 const screenWidth = Dimensions.get("window").width;
 
@@ -29,15 +28,17 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
     // Tutorial State
     const [isTutorialVisible, setTutorialVisible] = useState(false);
 
-    // Scanner State
-    const [permission, requestPermission] = useCameraPermissions();
-    const [isScannerVisible, setScannerVisible] = useState(false);
-    const [scanned, setScanned] = useState(false);
+    const router = useRouter();
 
     useEffect(() => {
         getInitialData();
         checkFirstLaunch();
     }, []);
+
+    // Refresh the lists whenever Home comes back into view (e.g. after joining a game)
+    useFocusEffect(useCallback(() => {
+        if (userId) fetchUserGames(userId);
+    }, [userId]));
 
     const checkFirstLaunch = async () => {
         try {
@@ -201,37 +202,8 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
         }
     };
 
-    // Always open the scanner; if camera access is missing it asks inside the modal.
-    const openScanner = async () => {
-        setScanned(false);
-        setScannerVisible(true);
-        if (!permission?.granted && permission?.canAskAgain !== false) {
-            await requestPermission();
-        }
-    };
-
-    const handleBarCodeScanned = async ({ type, data }) => {
-        if (scanned) return; 
-        setScanned(true);
-        
-        try {
-            const gameId = parseGameCode(data);
-            if (!gameId) throw new Error("That isn't a Sleuth Operation code.");
-
-            // join_game checks the game is joinable and adds you in one step.
-            const { data: result, error } = await supabase.rpc('join_game', { p_game_id: gameId });
-            if (error) throw new Error(error.message || "Could not join the Operation.");
-
-            setScannerVisible(false);
-            if (result.already_joined) Alert.alert("Already Joined", "You are already in this Operation.");
-            const route = result.status === 'active' ? 'play' : result.status === 'completed' ? 'debrief' : 'lobby';
-            onJoinGame(gameId, route, result.host_id);
-            fetchUserGames(userId);
-        } catch (err) {
-            Alert.alert("Scan Failed", err.message || "Could not join the Operation.");
-            setTimeout(() => setScanned(false), 2000); 
-        }
-    };
+    // The scanner is its own screen (app/scan.js)
+    const openScanner = () => router.push('/scan');
 
     const renderGameItem = ({ item }) => {
         const isHost = item.host_id === userId;
@@ -426,52 +398,6 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
                     </TouchableOpacity>
                 </View>
 
-                {/* SCANNER MODAL */}
-                <Modal visible={isScannerVisible} animationType="slide" transparent={false}>
-                    <View style={styles.scannerContainer}>
-                        {isScannerVisible && permission?.granted ? (
-                            <CameraView
-                                style={StyleSheet.absoluteFillObject}
-                                facing="back"
-                                onBarcodeScanned={scanned ? undefined : handleBarCodeScanned}
-                                barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-                                onMountError={(e) => Alert.alert("Camera Error", e?.message || "The camera couldn't start.")}
-                            />
-                        ) : isScannerVisible ? (
-                            <View style={styles.permissionBox}>
-                                <Ionicons name="camera-outline" size={56} color="#fff" />
-                                <Text style={styles.permissionTitle}>Camera access needed</Text>
-                                <Text style={styles.permissionText}>
-                                    {permission?.canAskAgain === false
-                                        ? "Camera access is turned off for this app. Turn it on in Settings to scan Operation codes."
-                                        : "Allow camera access to scan an Operation code."}
-                                </Text>
-                                <TouchableOpacity
-                                    style={styles.permissionBtn}
-                                    onPress={() => (permission?.canAskAgain === false ? Linking.openSettings() : requestPermission())}
-                                >
-                                    <Text style={styles.permissionBtnText}>
-                                        {permission?.canAskAgain === false ? "Open Settings" : "Allow Camera"}
-                                    </Text>
-                                </TouchableOpacity>
-                            </View>
-                        ) : null}
-                        
-                        <SafeAreaView style={styles.scannerOverlay} pointerEvents="box-none">
-                            <View style={styles.scannerHeader} pointerEvents="box-none">
-                                <TouchableOpacity onPress={() => setScannerVisible(false)} style={styles.scannerCloseBtn}>
-                                    <Ionicons name="close" size={30} color="#fff" />
-                                </TouchableOpacity>
-                            </View>
-                            {permission?.granted && (
-                                <View style={styles.scannerTargetArea} pointerEvents="none">
-                                    <View style={styles.targetBox} />
-                                    <Text style={styles.scannerInstruction}>Scan an Operation Code to join</Text>
-                                </View>
-                            )}
-                        </SafeAreaView>
-                    </View>
-                </Modal>
 
                 <TutorialModal visible={isTutorialVisible} onClose={() => setTutorialVisible(false)} />
             </View>
@@ -536,16 +462,4 @@ const styles = StyleSheet.create({
     emptyTitle: { fontSize: 20, fontWeight: '900', marginTop: 15 },
     emptySub: { fontSize: 14, color: '#aaa', textAlign: 'center', marginTop: 10 },
 
-    scannerContainer: { flex: 1, backgroundColor: '#000' },
-    permissionBox: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center', padding: 40 },
-    permissionTitle: { color: '#fff', fontSize: 20, fontWeight: '800', marginTop: 15 },
-    permissionText: { color: '#ccc', fontSize: 15, textAlign: 'center', marginTop: 10, marginBottom: 25 },
-    permissionBtn: { backgroundColor: '#fff', paddingVertical: 14, paddingHorizontal: 30, borderRadius: 14 },
-    permissionBtnText: { color: '#000', fontWeight: '800', fontSize: 16 },
-    scannerOverlay: { flex: 1, justifyContent: 'space-between' },
-    scannerHeader: { flexDirection: 'row', justifyContent: 'flex-end', padding: 20 },
-    scannerCloseBtn: { width: 44, height: 44, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 22, justifyContent: 'center', alignItems: 'center' },
-    scannerTargetArea: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-    targetBox: { width: 250, height: 250, borderWidth: 2, borderColor: '#fff', borderRadius: 20, backgroundColor: 'transparent' },
-    scannerInstruction: { color: '#fff', fontSize: 16, fontWeight: '700', marginTop: 30, backgroundColor: 'rgba(0,0,0,0.5)', paddingHorizontal: 15, paddingVertical: 8, borderRadius: 20 }
 });
