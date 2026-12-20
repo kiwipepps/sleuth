@@ -5,6 +5,7 @@ import { supabase } from '../supabase';
 import { TopBar, Txt, Label, Card, Button, Loading, EmptyState } from '../components/ui';
 import { colors, fonts, space, radius } from '../theme';
 import { ordinal } from '../utils/cases';
+import { attachPackNames } from '../utils/packs';
 
 // Results: podium, how a tie was broken, every agent's declassified missions, and the case log.
 export default function DebriefScreen({ gameId, onBack }) {
@@ -23,13 +24,14 @@ export default function DebriefScreen({ gameId, onBack }) {
                 await supabase.rpc('complete_game_if_expired', { p_game_id: gameId });
                 const { data: { user } } = await supabase.auth.getUser();
                 const [{ data: g }, { data: parts }, { data: standings }, { data: ev }] = await Promise.all([
-                    supabase.from('games').select('id, game_name, is_local, end_time, host_id, mission_packs(name)').eq('id', gameId).single(),
+                    supabase.from('games').select('id, game_name, is_local, end_time, host_id, pack_id').eq('id', gameId).single(),
                     supabase.from('game_participants')
                         .select('id, user_id, manual_name, profiles(username), user_missions(id, completed, status, created_at, mission_library(task_description))')
                         .eq('game_id', gameId),
                     supabase.from('game_results').select('participant_id, place, missions_completed, missions_failed, catches, recorded_at').eq('game_id', gameId),
                     supabase.from('game_events').select('*').eq('game_id', gameId).order('created_at', { ascending: false }).limit(50),
                 ]);
+                if (g) await attachPackNames(g);
                 setGame(g);
                 setEvents(ev || []);   // empty if the feed table isn't set up yet
                 const byP = Object.fromEntries((standings || []).map(r => [r.participant_id, r]));

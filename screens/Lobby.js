@@ -5,6 +5,7 @@ import QRCode from 'react-native-qrcode-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { Alert } from '../utils/alert';
 import { encodeGameCode } from '../utils/gameCode';
+import { attachPackNames } from '../utils/packs';
 import { supabase } from '../supabase';
 import {
     TopBar, Txt, Label, Stamp, Card, Button, Fact, Field, Avatar, IconButton, Loading, tap,
@@ -41,9 +42,10 @@ export default function Lobby({ gameId, isHost, onBack, userId }) {
     const fetchInitialData = async () => {
         try {
             const [{ data: g }, { data: parts }] = await Promise.all([
-                supabase.from('games').select('*, mission_packs(name)').eq('id', gameId).single(),
+                supabase.from('games').select('*').eq('id', gameId).single(),
                 supabase.from('game_participants').select('id, user_id, is_ready, joined_at, profiles(username, avatar_url)').eq('game_id', gameId),
             ]);
+            if (g) await attachPackNames(g);
             setGame(g);
             setParticipants(parts || []);
             if (isHost) {

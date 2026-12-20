@@ -45,6 +45,7 @@ export default function GameSetupModal({ visible, onClose, onCreated, userId }) 
     const [missionCount, setMissionCount] = useState(3);
     const [calloutCount, setCalloutCount] = useState(2);
     const [packs, setPacks] = useState([]);
+    const [packsError, setPacksError] = useState(null);
     const [selectedPack, setSelectedPack] = useState(null);
     const [preset, setPreset] = useState('4h');
     const [endDate, setEndDate] = useState(presetDate('4h'));
@@ -53,14 +54,26 @@ export default function GameSetupModal({ visible, onClose, onCreated, userId }) 
 
     useEffect(() => {
         if (!visible) return;
-        supabase.from('mission_packs').select('id, name, description, is_free, mission_library(count)').order('name')
-            .then(({ data }) => {
-                setPacks(data || []);
-                if (!selectedPack && data?.length) setSelectedPack(data[0]);
-            });
+        loadPacks();
         // Refresh the preset time each time setup opens
         if (preset !== 'custom') setEndDate(presetDate(preset));
     }, [visible]);
+
+    // Packs, plus how many missions each has. (mission_library has no foreign key to
+    // mission_packs, so the counts are worked out here rather than embedded.)
+    const loadPacks = async () => {
+        setPacksError(null);
+        const [{ data, error }, { data: lib }] = await Promise.all([
+            supabase.from('mission_packs').select('id, name, description, is_free').order('name'),
+            supabase.from('mission_library').select('pack_id'),
+        ]);
+        if (error) { setPacksError(error.message); return; }
+        const counts = {};
+        (lib || []).forEach(m => { counts[m.pack_id] = (counts[m.pack_id] || 0) + 1; });
+        const list = (data || []).map(p => ({ ...p, missionCount: counts[p.id] || 0 }));
+        setPacks(list);
+        setSelectedPack(prev => (prev && list.find(p => p.id === prev.id)) || list.find(p => p.missionCount > 0) || list[0] || null);
+    };
 
     const choosePreset = (key) => {
         setPreset(key);
@@ -143,7 +156,7 @@ export default function GameSetupModal({ visible, onClose, onCreated, userId }) 
     };
 
     const close = () => { setStep(1); onClose(); };
-    const packSize = (p) => p?.mission_library?.[0]?.count ?? 0;
+    const packSize = (p) => p?.missionCount ?? 0;
 
     return (
         <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={step === 1 ? close : () => setStep(1)}>
@@ -180,6 +193,12 @@ export default function GameSetupModal({ visible, onClose, onCreated, userId }) 
 
                                 <View style={styles.group}>
                                     <Label>Mission pack</Label>
+                                    {packsError ? (
+                                        <Card style={{ borderColor: colors.danger }}>
+                                            <Txt variant="small">Couldn’t load the mission packs. Check your connection.</Txt>
+                                            <Button title="Try again" variant="secondary" small onPress={loadPacks} />
+                                        </Card>
+                                    ) : packs.length === 0 ? <Txt variant="small">Loading packs…</Txt> : null}
                                     {packs.map(p => {
                                         const on = selectedPack?.id === p.id;
                                         return (

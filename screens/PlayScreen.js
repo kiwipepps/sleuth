@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Alert } from '../utils/alert';
 import { supabase } from '../supabase';
+import { attachPackNames } from '../utils/packs';
 import {
     TopBar, Txt, Label, Stamp, Card, Panel, Button, Field, IconButton, Loading, EmptyState, tap,
 } from '../components/ui';
@@ -124,11 +125,12 @@ export default function PlayScreen({ gameId, onBack, onGameEnd, userId }) {
     async function fetchInitialData({ silent = false } = {}) {
         if (!silent) setLoading(true);
         try {
-            const { data: game, error: gErr } = await supabase.from('games').select('*, mission_packs(name)').eq('id', gameId).single();
+            const { data: game, error: gErr } = await supabase.from('games').select('*').eq('id', gameId).single();
             if (gErr) throw gErr;
             const { data: parts, error: pErr } = await supabase.from('game_participants').select('*, profiles(username)').eq('game_id', gameId).order('joined_at');
             if (pErr) throw pErr;
             if (game.status === 'completed') return goToDebrief();
+            await attachPackNames(game);
             setGameData(game);
             setParticipants(parts);
             fetchGlobalStats();

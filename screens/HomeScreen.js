@@ -10,6 +10,7 @@ import {
 } from '../components/ui';
 import { colors, space } from '../theme';
 import { splitCases, closedLine } from '../utils/cases';
+import { attachPackNames } from '../utils/packs';
 
 // Operations home. Sections: invites, in the field (active), lobby, and recently
 // closed cases (last 7 days, 3 at most; older ones live in Profile > Case files).
@@ -52,7 +53,7 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
         } catch (e) { /* not critical */ }
     };
 
-    const GAME_FIELDS = '*, mission_packs(name), game_participants(count)';
+    const GAME_FIELDS = '*, game_participants(count)';
 
     const fetchUserGames = async (me) => {
         try {
@@ -73,6 +74,7 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
                     seen.set(g.id, g);
                 }
             });
+            await attachPackNames([...seen.values(), ...invitesList]);
             const list = [...seen.values()].sort((a, b) => new Date(b.end_time || 0) - new Date(a.end_time || 0));
             setInvites(invitesList);
             setGames(list);
