@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
+import { View, StyleSheet, ScrollView } from 'react-native';
 import { Alert } from '../utils/alert';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../supabase';
+import { Txt, Label, Button, Loading, tap } from '../components/ui';
+import { colors, fonts, space } from '../theme';
 
 export default function LocalRevealScreen({ gameId, onFinish }) {
     const insets = useSafeAreaInsets(); // Precise notch handling
@@ -23,14 +25,16 @@ export default function LocalRevealScreen({ gameId, onFinish }) {
             const { data: pData, error: pError } = await supabase
                 .from('game_participants')
                 .select('id, manual_name')
-                .eq('game_id', gameId);
+                .eq('game_id', gameId)
+                .order('joined_at');
 
             if (pError) throw pError;
 
             const { data: mData, error: mError } = await supabase
                 .from('user_missions')
                 .select('id, participant_id, mission_library(task_description)')
-                .eq('game_id', gameId);
+                .eq('game_id', gameId)
+                .order('created_at').order('id');
 
             if (mError) throw mError;
 
@@ -62,76 +66,69 @@ export default function LocalRevealScreen({ gameId, onFinish }) {
                 onFinish(); 
             } catch (err) {
                 setLoading(false);
-                Alert.alert("Error", "Failed to start operation.");
+                Alert.alert("Error", "Failed to start the operation.");
             }
         }
     };
 
-    if (loading || !currentPlayer) return (
-        <View style={styles.center}>
-            <ActivityIndicator size="large" color="#000" />
-        </View>
-    );
+    if (loading || !currentPlayer) return <Loading />;
+
+    const last = currentIndex === participants.length - 1;
 
     return (
-        // Applying precise padding for the notch and home indicator
-        <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-            {!isRevealed ? (
-                <View style={styles.center}>
-                    <Ionicons name="hand-right-outline" size={80} color="#000" />
-                    <Text style={styles.instruction}>Pass phone to</Text>
-                    <Text style={styles.playerName}>{currentPlayer.manual_name}</Text>
-
-                    <TouchableOpacity
-                        style={styles.actionBtn}
-                        onPress={() => setIsRevealed(true)}
-                    >
-                        <Text style={styles.btnText}>I am {currentPlayer.manual_name}</Text>
-                    </TouchableOpacity>
+        <View style={[styles.container, { paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, 20) }]}>
+            <View style={styles.counter}>
+                <Label>Briefing {currentIndex + 1} of {participants.length}</Label>
+                <View style={styles.dots}>
+                    {participants.map((p, i) => <View key={p.id} style={[styles.dot, i <= currentIndex && { backgroundColor: colors.accent }]} />)}
                 </View>
+            </View>
+            {!isRevealed ? (
+                <>
+                    <View style={styles.center}>
+                        <View style={styles.ring}><Ionicons name="phone-portrait-outline" size={48} color={colors.accent} /></View>
+                        <Label>Eyes only</Label>
+                        <Txt variant="small">Pass the phone to</Txt>
+                        <Txt style={styles.playerName}>{currentPlayer.manual_name}</Txt>
+                        <Txt variant="small">Everyone else, look away.</Txt>
+                    </View>
+                    <View style={styles.footer}>
+                        <Button title={`I’m ${currentPlayer.manual_name}`} style={{ height: 56 }} onPress={() => { tap(); setIsRevealed(true); }} />
+                    </View>
+                </>
             ) : (
-                // FIX: Changed View to ScrollView to handle large numbers of missions
-                <ScrollView 
-                    contentContainerStyle={styles.intelScrollContainer}
-                    showsVerticalScrollIndicator={false}
-                >
-                    <Text style={styles.intelHeader}>Top Secret Orders</Text>
-                    <Text style={styles.intelSub}>Memorize these, Agent {currentPlayer.manual_name}.</Text>
-
-                    {playerMissions.map((m, i) => (
-                        <View key={m.id} style={styles.missionCard}>
-                            <Text style={styles.missionNumber}>MISSION {String(i + 1).padStart(2, '0')}</Text>
-                            <Text style={styles.missionText}>{m.mission_library?.task_description}</Text>
-                        </View>
-                    ))}
-                    
-                    <TouchableOpacity style={styles.doneBtn} onPress={handleNext}>
-                        <Text style={styles.btnText}>
-                            {currentIndex < participants.length - 1 ? "Next Agent" : "Start Operation"}
-                        </Text>
-                        <Ionicons name="arrow-forward" size={20} color="#fff" />
-                    </TouchableOpacity>
-                </ScrollView>
+                <>
+                    <ScrollView contentContainerStyle={styles.intel} showsVerticalScrollIndicator={false}>
+                        <Label color={colors.danger}>Top secret · {currentPlayer.manual_name}</Label>
+                        <Txt variant="title" style={{ fontSize: 26 }}>Your missions</Txt>
+                        <Txt variant="small">Memorise them. You can check again during the game by tapping your name.</Txt>
+                        {playerMissions.map((m, i) => (
+                            <View key={m.id} style={styles.missionCard}>
+                                <Label color={colors.accent}>{`Mission ${String(i + 1).padStart(2, '0')}`}</Label>
+                                <Txt style={styles.missionText}>{m.mission_library?.task_description}</Txt>
+                            </View>
+                        ))}
+                    </ScrollView>
+                    <View style={styles.footer}>
+                        <Button title={last ? 'Hide and start the operation' : 'Hide and pass on'} icon={last ? 'play' : 'eye-off-outline'}
+                            style={{ height: 56 }} onPress={handleNext} />
+                    </View>
+                </>
             )}
         </View>
     );
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#fff' },
-    center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 40 },
-    instruction: { fontSize: 18, color: '#666', marginBottom: 10 },
-    playerName: { fontSize: 48, fontWeight: '900', textAlign: 'center', marginBottom: 50 },
-    actionBtn: { backgroundColor: '#000', paddingVertical: 20, paddingHorizontal: 40, borderRadius: 100 },
-    btnText: { color: '#fff', fontWeight: 'bold', fontSize: 18 },
-    
-    // FIX: Use flexGrow instead of flex. Centers when few items, scrolls when many.
-    intelScrollContainer: { flexGrow: 1, padding: 30, justifyContent: 'center' }, 
-    
-    intelHeader: { fontSize: 36, fontWeight: '900', marginBottom: 5, letterSpacing: -1, color: '#000' },
-    intelSub: { fontSize: 16, color: '#666', marginBottom: 30, fontWeight: '600' },
-    missionCard: { backgroundColor: '#f9f9f9', padding: 25, borderRadius: 20, marginBottom: 15, borderWidth: 1, borderColor: '#eee' },
-    missionNumber: { fontSize: 10, fontWeight: '900', color: '#aaa', marginBottom: 5, letterSpacing: 1 },
-    missionText: { fontSize: 18, fontWeight: '600', lineHeight: 24, color: '#111' },
-    doneBtn: { backgroundColor: '#000', padding: 22, borderRadius: 20, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, marginTop: 20, marginBottom: 20 }
+    container: { flex: 1, backgroundColor: colors.bg },
+    counter: { paddingHorizontal: space.xl, paddingTop: space.lg, gap: 10 },
+    dots: { flexDirection: 'row', gap: 6 },
+    dot: { flex: 1, height: 4, borderRadius: 2, backgroundColor: colors.border },
+    center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 10, padding: space.xl },
+    ring: { width: 120, height: 120, borderRadius: 60, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+    playerName: { fontFamily: fonts.heavy, fontSize: 44, letterSpacing: -1, textAlign: 'center', color: colors.text, lineHeight: 50 },
+    intel: { flexGrow: 1, padding: space.xl, paddingTop: 28, gap: 12 },
+    missionCard: { backgroundColor: colors.surface, borderWidth: 1, borderColor: '#3A3B40', borderRadius: 16, padding: 16, gap: 8 },
+    missionText: { fontFamily: fonts.medium, fontSize: 17, lineHeight: 24 },
+    footer: { paddingHorizontal: space.xl, paddingTop: 12 },
 });

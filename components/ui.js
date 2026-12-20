@@ -2,7 +2,7 @@
 // styling raw Views and Texts.
 import React from 'react';
 import {
-  View, Text, Pressable, TextInput, ActivityIndicator, StyleSheet, Image,
+  View, Text, Pressable, TextInput, ActivityIndicator, StyleSheet, Image, Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -114,6 +114,7 @@ export function Button({ title, onPress, variant = 'primary', icon, loading, dis
 const BUTTON_VARIANTS = {
   primary: { box: { backgroundColor: colors.accent }, text: colors.accentText },
   secondary: { box: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }, text: colors.text },
+  outline: { box: { borderWidth: 1.5, borderColor: colors.accent }, text: colors.accent },
   dashed: { box: { borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.borderStrong }, text: colors.text },
   danger: { box: { borderWidth: 1.5, borderColor: colors.danger }, text: colors.danger },
   ghost: { box: {}, text: colors.accent },
@@ -193,7 +194,68 @@ export function Loading() {
   return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg }}><ActivityIndicator color={colors.accent} size="large" /></View>;
 }
 
+// Row above a screen's title: back/close button on the left, anything on the right.
+export function TopBar({ onBack, icon = 'chevron-back', backLabel = 'Back', right, style }) {
+  return (
+    <View style={[styles.topBar, style]}>
+      {onBack ? <IconButton icon={icon} label={backLabel} onPress={onBack} size={44} /> : <View style={{ width: 44 }} />}
+      {right ?? null}
+    </View>
+  );
+}
+
+// Pick one of a few options: [{ value, label, icon? }]
+export function Segmented({ options, value, onChange, style, accessibilityLabel }) {
+  return (
+    <View style={[styles.segment, style]} accessibilityRole="radiogroup" accessibilityLabel={accessibilityLabel}>
+      {options.map(o => {
+        const on = o.value === value;
+        return (
+          <Pressable key={String(o.value)} onPress={() => { tap(); onChange(o.value); }}
+            accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={o.a11y || String(o.label)}
+            style={[styles.segmentItem, on && styles.segmentOn]}>
+            {o.icon ? <Ionicons name={o.icon} size={16} color={on ? colors.accentText : colors.muted} /> : null}
+            <Text style={[styles.segmentText, on && { color: colors.accentText }]} numberOfLines={1}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+// A setting with a title, an explanation and an on/off switch.
+export function ToggleRow({ title, body, value, onValueChange }) {
+  return (
+    <Pressable onPress={() => { tap(); onValueChange(!value); }} style={styles.toggleRow} accessibilityRole="switch" accessibilityState={{ checked: value }}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Txt variant="subheading" style={{ fontSize: 16 }}>{title}</Txt>
+        {body ? <Txt variant="small">{body}</Txt> : null}
+      </View>
+      <Switch value={value} onValueChange={(v) => { tap(); onValueChange(v); }}
+        trackColor={{ false: colors.raised, true: colors.accent }} thumbColor={value ? colors.bg : colors.muted} ios_backgroundColor={colors.raised} />
+    </Pressable>
+  );
+}
+
+// Small key/value tile used for rules and stats.
+export function Fact({ label, value, valueColor, style }) {
+  return (
+    <View style={[styles.fact, style]}>
+      <Txt variant="caption">{label}</Txt>
+      <Text style={[styles.factValue, valueColor && { color: valueColor }]} numberOfLines={1}>{value}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.xl, paddingTop: space.sm },
+  segment: { flexDirection: 'row', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: 4, gap: 4 },
+  segmentItem: { flex: 1, height: 40, borderRadius: 9, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  segmentOn: { backgroundColor: colors.accent },
+  segmentText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.text },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, padding: 14 },
+  fact: { flex: 1, backgroundColor: '#16171A', borderRadius: radius.md, paddingVertical: 10, paddingHorizontal: 12, gap: 2 },
+  factValue: { fontFamily: fonts.monoSemibold, fontSize: 16, color: colors.text },
   labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   stamp: { borderWidth: 1.5, borderRadius: radius.sm, paddingHorizontal: 7, paddingVertical: 3, alignSelf: 'flex-start' },
   stampText: { fontFamily: fonts.monoSemibold, fontSize: 11, letterSpacing: 2 },

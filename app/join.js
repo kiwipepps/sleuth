@@ -2,7 +2,9 @@
 // Joins the game, then sends them to the lobby (or the game, if it has started).
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
+import { Txt, Label, Button } from '../components/ui';
+import { colors } from '../theme';
 import { supabase } from '../supabase';
 import { parseGameCode } from '../utils/gameCode';
 
@@ -26,19 +28,18 @@ export default function JoinRoute() {
     }, [id]);
 
     return (
-        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 30, backgroundColor: '#fff' }}>
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 30, gap: 14, backgroundColor: colors.bg }}>
             {error ? (
                 <>
-                    <Text style={{ fontSize: 18, fontWeight: '800', marginBottom: 10 }}>Couldn't join</Text>
-                    <Text style={{ fontSize: 15, color: '#666', textAlign: 'center', marginBottom: 25 }}>{error}</Text>
-                    <TouchableOpacity onPress={() => router.replace('/')} style={{ backgroundColor: '#000', paddingVertical: 14, paddingHorizontal: 30, borderRadius: 14 }}>
-                        <Text style={{ color: '#fff', fontWeight: '800' }}>Back to Home</Text>
-                    </TouchableOpacity>
+                    <Label color={colors.danger}>Access denied</Label>
+                    <Txt variant="heading">Couldn’t join</Txt>
+                    <Txt variant="small" style={{ textAlign: 'center' }}>{error}</Txt>
+                    <Button title="Back to operations" variant="secondary" onPress={() => router.replace('/')} />
                 </>
             ) : (
                 <>
-                    <ActivityIndicator size="large" color="#000" />
-                    <Text style={{ marginTop: 15, color: '#666', fontWeight: '600' }}>Joining Operation...</Text>
+                    <ActivityIndicator size="large" color={colors.accent} />
+                    <Label>Joining operation…</Label>
                 </>
             )}
         </View>
