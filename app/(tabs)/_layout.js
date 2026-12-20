@@ -32,7 +32,7 @@ export default function TabLayout() {
       <Tabs.Screen name="friends" options={{
         title: 'Friends',
         tabBarBadge: requests > 0 ? (requests > 9 ? '9+' : requests) : undefined,
-        tabBarBadgeStyle: { backgroundColor: colors.danger, color: '#fff', fontFamily: fonts.monoSemibold, fontSize: 11 },
+        tabBarBadgeStyle: { backgroundColor: colors.dangerFill, color: '#fff', fontFamily: fonts.monoSemibold, fontSize: 11 },
         tabBarAccessibilityLabel: requests > 0 ? `Friends, ${requests} request${requests === 1 ? '' : 's'} waiting` : 'Friends',
       }} />
       <Tabs.Screen name="profile" options={{ title: 'Profile' }} />

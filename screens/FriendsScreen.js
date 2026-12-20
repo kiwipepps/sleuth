@@ -176,7 +176,7 @@ function PersonRow({ person, subtitle, children, onLongPress, bare }) {
         </>
     );
     if (bare) return <View style={styles.row}>{body}</View>;
-    return <Card style={styles.person} onLongPress={onLongPress} accessibilityLabel={person.username}>{body}</Card>;
+    return <Card style={styles.person} onLongPress={onLongPress} longPressLabel="Remove from network" accessibilityLabel={person.username}>{body}</Card>;
 }
 
 const styles = StyleSheet.create({

@@ -170,7 +170,7 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
                 kicker={username ? `Agent file · ${username}` : 'Agent file'}
                 title="Operations"
                 right={<>
-                    <IconButton icon="document-text-outline" label="Field manual: how to play" onPress={() => setTutorialVisible(true)} />
+                    <IconButton icon="document-text-outline" label="Field manual: how to play" onPress={() => router.push('/manual')} />
                     <IconButton icon="scan-outline" label="Scan to join" onPress={() => router.push('/scan')} />
                 </>}
             />
@@ -207,7 +207,7 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
                             if (left <= 0) nudgeExpired(g.id);
                             const mine = progress[g.id];
                             return (
-                                <Card key={g.id} onLongPress={g.host_id === userId ? () => handleDeleteGame(g) : undefined}>
+                                <Card key={g.id} onLongPress={g.host_id === userId ? () => handleDeleteGame(g) : undefined} longPressLabel="Delete operation">
                                     <View style={styles.row}>
                                         <View style={styles.grow}>
                                             <Txt variant="heading" numberOfLines={1}>{g.game_name}</Txt>
@@ -241,7 +241,7 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
                     <Section label="Assembling">
                         {lobby.map(g => (
                             <Card key={g.id} style={styles.compact} onPress={() => open(g)}
-                                onLongPress={g.host_id === userId ? () => handleDeleteGame(g) : undefined}
+                                onLongPress={g.host_id === userId ? () => handleDeleteGame(g) : undefined} longPressLabel="Delete operation"
                                 accessibilityLabel={`${g.game_name}, lobby`}>
                                 <View style={styles.grow}>
                                     <Txt variant="subheading" numberOfLines={1}>{g.game_name}</Txt>

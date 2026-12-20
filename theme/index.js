@@ -14,7 +14,8 @@ export const colors = {
   muted: '#8D8A82',
   accent: '#F2B544',      // amber: primary actions, live things
   accentText: '#111214',  // text on amber
-  danger: '#E5484D',
+  danger: '#F0686C',      // red for text, borders, icons and stamps (5.7:1 on cards)
+  dangerFill: '#D1353B',  // solid red behind white text (4.9:1)
   success: '#3FB27F',
   overlay: 'rgba(0,0,0,0.7)',
 };

@@ -6,47 +6,11 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts } from '../theme';
+import { BRIEFING } from '../constants/briefing';
 
 const { width } = Dimensions.get('window');
 
-const SLIDES = [
-    {
-        id: '1',
-        title: 'Welcome to Sleuth',
-        description: 'A real-world game of secret missions and social deduction. Trust no one, and act natural.',
-        icon: 'search-outline'
-    },
-    {
-        id: '2',
-        title: 'Form an Operation',
-        description: 'Launch a Local operation to play on a single shared device, or go Online to recruit agents directly from your friends list or via QR scan.',
-        icon: 'qr-code-outline'
-    },
-    {
-        id: '3', 
-        title: 'Set the Parameters',
-        description: 'Select an intelligence pack, determine the number of objectives per agent, and establish a strict deadline. Once the rules are locked in, the operation begins.',
-        icon: 'options-outline'
-    },
-    {
-        id: '4',
-        title: 'Top Secret Missions',
-        description: 'Once the game starts, you will receive secret missions. You must complete them in plain sight without raising suspicion.',
-        icon: 'mail-unread-outline'
-    },
-    {
-        id: '5',
-        title: 'Catch & Call Out',
-        description: 'Notice someone acting weird? Call them out! If you catch them performing a mission, they fail it. If you get caught, your mission is compromised.',
-        icon: 'eye-outline'
-    },
-    {
-        id: '6',
-        title: 'How to Win',
-        description: 'Most missions completed when the timer runs out wins. Tied? Most catches decides it, then fewest failed missions. Good luck, Agent.',
-        icon: 'trophy-outline'
-    }
-];
+const SLIDES = BRIEFING;
 
 export default function TutorialModal({ visible, onClose }) {
     const [currentIndex, setCurrentIndex] = useState(0);
@@ -70,9 +34,10 @@ export default function TutorialModal({ visible, onClose }) {
     const renderItem = ({ item }) => (
         <View style={styles.slide}>
             <View style={styles.iconRing}><Ionicons name={item.icon} size={64} color={colors.accent} /></View>
-            <Text style={styles.kicker}>{`BRIEFING ${item.id} / ${SLIDES.length}`}</Text>
+            <Text style={styles.kicker}>{`FIELD MANUAL · ${item.id.padStart(2, '0')} / ${String(SLIDES.length).padStart(2, '0')}`}</Text>
+            <Text style={styles.slideLabel}>{item.label.toUpperCase()}</Text>
             <Text style={styles.title}>{item.title}</Text>
-            <Text style={styles.description}>{item.description}</Text>
+            <Text style={styles.description}>{item.long}</Text>
         </View>
     );
 
@@ -129,6 +94,7 @@ const styles = StyleSheet.create({
     slide: { width, flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 36 },
     iconRing: { width: 132, height: 132, borderRadius: 66, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', marginBottom: 36 },
     kicker: { fontFamily: fonts.mono, fontSize: 12, letterSpacing: 2, color: colors.muted, marginBottom: 10 },
+    slideLabel: { fontFamily: fonts.monoSemibold, fontSize: 12, letterSpacing: 3, color: colors.accent, marginBottom: 8 },
     title: { fontSize: 28, fontFamily: fonts.heavy, letterSpacing: -0.5, color: colors.text, marginBottom: 14, textAlign: 'center' },
     description: { fontSize: 16, fontFamily: fonts.regular, color: colors.textDim, textAlign: 'center', lineHeight: 24 },
     pagination: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginBottom: 10 },
