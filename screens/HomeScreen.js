@@ -24,6 +24,7 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
     const [results, setResults] = useState({});   // gameId -> { mine, winner, recordedAt }
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
+    const [loadError, setLoadError] = useState(null);
     const [isTutorialVisible, setTutorialVisible] = useState(false);
     const now = useNow(games.some(g => g.status === 'active'));
     const archived = useRef(new Set());
@@ -53,15 +54,19 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
         } catch (e) { /* not critical */ }
     };
 
-    const GAME_FIELDS = '*, game_participants(count)';
+    // game_results links games and players too (its key is game + player), so every
+    // games <-> game_participants embed must name the foreign key it means.
+    const GAME_FIELDS = '*, game_participants!game_participants_game_id_fkey(count)';
 
     const fetchUserGames = async (me) => {
         try {
-            const [{ data: hosted }, { data: joined }] = await Promise.all([
+            const [{ data: hosted, error: hostedError }, { data: joined, error: joinedError }] = await Promise.all([
                 supabase.from('games').select(GAME_FIELDS).eq('host_id', me),
-                supabase.from('game_participants').select(`is_ready, games(${GAME_FIELDS})`).eq('user_id', me),
+                supabase.from('game_participants').select(`is_ready, games!game_participants_game_id_fkey(${GAME_FIELDS})`).eq('user_id', me),
             ]);
 
+            if (hostedError || joinedError) throw hostedError || joinedError;
+            setLoadError(null);
             const seen = new Map();
             const invitesList = [];
             (hosted || []).forEach(g => seen.set(g.id, g));
@@ -109,6 +114,7 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
             } else setResults({});
         } catch (error) {
             console.error('Error fetching games:', error.message);
+            setLoadError(error.message || 'Unknown error');
         } finally {
             setLoading(false);
             setRefreshing(false);
@@ -262,7 +268,15 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
                     </Section>
                 )}
 
-                {nothing && (
+                {loadError && (
+                    <Card style={{ borderColor: colors.danger }}>
+                        <Txt variant="subheading">Couldn’t load your operations</Txt>
+                        <Txt variant="small">{loadError}</Txt>
+                        <Button title="Try again" variant="secondary" small onPress={() => fetchUserGames(userId)} />
+                    </Card>
+                )}
+
+                {nothing && !loadError && (
                     <EmptyState title="No open files" body="Start a new operation, or scan a host's code to join theirs." />
                 )}
 
