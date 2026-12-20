@@ -1,0 +1,210 @@
+// Shared dossier-style building blocks. Screens compose these instead of
+// styling raw Views and Texts.
+import React from 'react';
+import {
+  View, Text, Pressable, TextInput, ActivityIndicator, StyleSheet, Image,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
+import { colors, fonts, type, radius, space } from '../theme';
+
+export const tap = () => { Haptics.selectionAsync().catch(() => {}); };
+
+// Full-screen wrapper with the dark background and safe-area padding.
+export function Screen({ children, edges = ['top'], style }) {
+  return (
+    <SafeAreaView edges={edges} style={[{ flex: 1, backgroundColor: colors.bg }, style]}>
+      {children}
+    </SafeAreaView>
+  );
+}
+
+// Text in one of the theme's styles: title, heading, subheading, body, small, caption, label, stat.
+export function Txt({ variant = 'body', color, style, children, ...rest }) {
+  return (
+    <Text style={[type[variant], color && { color }, style]} {...rest}>{children}</Text>
+  );
+}
+
+// Monospace, letter-spaced, upper-case label, e.g. "IN THE FIELD".
+const asText = (c) => (Array.isArray(c) ? c.join('') : String(c ?? ''));
+
+export function Label({ children, color, style, right }) {
+  const text = <Text style={[type.label, color && { color }, style]}>{asText(children).toUpperCase()}</Text>;
+  if (!right) return text;
+  return (
+    <View style={styles.labelRow}>
+      {text}
+      {right}
+    </View>
+  );
+}
+
+export function LinkLabel({ children, onPress }) {
+  return (
+    <Pressable onPress={onPress} hitSlop={10} accessibilityRole="link">
+      <Text style={[type.label, { color: colors.accent, letterSpacing: 1 }]}>{asText(children).toUpperCase()}</Text>
+    </Pressable>
+  );
+}
+
+// Rubber-stamp badge: ACTIVE, LOBBY, CLOSED, HOST...
+const STAMP_TONES = {
+  accent: colors.accent,
+  danger: colors.danger,
+  success: colors.success,
+  muted: colors.muted,
+};
+export function Stamp({ children, tone = 'accent', tilt = 0, style }) {
+  const c = STAMP_TONES[tone] || tone;
+  return (
+    <View style={[styles.stamp, { borderColor: tone === 'muted' ? colors.borderStrong : c, transform: [{ rotate: `${tilt}deg` }] }, style]}>
+      <Text style={[styles.stampText, { color: c }]}>{asText(children).toUpperCase()}</Text>
+    </View>
+  );
+}
+
+// Card. variant "dashed" is used for closed cases and empty slots.
+export function Card({ children, style, onPress, onLongPress, variant = 'solid', accessibilityLabel }) {
+  const base = [styles.card, variant === 'dashed' && styles.cardDashed, style];
+  if (!onPress && !onLongPress) return <View style={base}>{children}</View>;
+  return (
+    <Pressable
+      onPress={onPress ? () => { tap(); onPress(); } : undefined}
+      onLongPress={onLongPress}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      style={({ pressed }) => [...base, pressed && { opacity: 0.8 }]}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+// Inset panel inside a card (timer, stats).
+export function Panel({ children, style }) {
+  return <View style={[styles.panel, style]}>{children}</View>;
+}
+
+// Buttons. variant: primary (amber), secondary (outlined), dashed, danger, ghost.
+export function Button({ title, onPress, variant = 'primary', icon, loading, disabled, style, small }) {
+  const v = BUTTON_VARIANTS[variant];
+  const off = disabled || loading;
+  return (
+    <Pressable
+      onPress={() => { tap(); onPress?.(); }}
+      disabled={off}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: off }}
+      style={({ pressed }) => [
+        styles.button, small && styles.buttonSmall, v.box,
+        pressed && { opacity: 0.8 }, off && { opacity: 0.45 }, style,
+      ]}
+    >
+      {loading ? <ActivityIndicator color={v.text} /> : (
+        <>
+          {icon && <Ionicons name={icon} size={small ? 16 : 18} color={v.text} />}
+          <Text style={[styles.buttonText, small && { fontSize: 14 }, { color: v.text }]}>{title}</Text>
+        </>
+      )}
+    </Pressable>
+  );
+}
+const BUTTON_VARIANTS = {
+  primary: { box: { backgroundColor: colors.accent }, text: colors.accentText },
+  secondary: { box: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }, text: colors.text },
+  dashed: { box: { borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.borderStrong }, text: colors.text },
+  danger: { box: { borderWidth: 1.5, borderColor: colors.danger }, text: colors.danger },
+  ghost: { box: {}, text: colors.accent },
+  dangerText: { box: {}, text: colors.danger },
+};
+
+// Square icon button used in headers.
+export function IconButton({ icon, onPress, label, tone = 'default', size = 48 }) {
+  const filled = tone === 'accent';
+  return (
+    <Pressable
+      onPress={() => { tap(); onPress?.(); }}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={6}
+      style={({ pressed }) => [
+        styles.iconBtn, { width: size, height: size },
+        filled && { backgroundColor: colors.accent, borderColor: colors.accent },
+        pressed && { opacity: 0.75 },
+      ]}
+    >
+      <Ionicons name={icon} size={22} color={filled ? colors.accentText : tone === 'danger' ? colors.danger : colors.text} />
+    </Pressable>
+  );
+}
+
+// Screen header: small mono kicker above a big title, actions on the right.
+export function Header({ kicker, title, right, style }) {
+  return (
+    <View style={[styles.header, style]}>
+      <View style={{ flex: 1, gap: 4 }}>
+        {kicker ? <Label>{kicker}</Label> : null}
+        <Txt variant="title" numberOfLines={1}>{title}</Txt>
+      </View>
+      {right ? <View style={{ flexDirection: 'row', gap: 10 }}>{right}</View> : null}
+    </View>
+  );
+}
+
+export function Field({ label, style, inputStyle, ...props }) {
+  return (
+    <View style={[{ gap: 6 }, style]}>
+      {label ? <Label>{label}</Label> : null}
+      <TextInput
+        placeholderTextColor={colors.muted}
+        selectionColor={colors.accent}
+        keyboardAppearance="dark"
+        style={[styles.input, inputStyle]}
+        {...props}
+      />
+    </View>
+  );
+}
+
+export function Avatar({ uri, size = 44, name }) {
+  if (uri) return <Image source={{ uri }} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.raised }} />;
+  const initial = (name || '?').trim().charAt(0).toUpperCase();
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.raised, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ fontFamily: fonts.monoSemibold, fontSize: size * 0.4, color: colors.textDim }}>{initial}</Text>
+    </View>
+  );
+}
+
+export function EmptyState({ icon = 'document-text-outline', title, body, children }) {
+  return (
+    <View style={styles.empty}>
+      <Ionicons name={icon} size={44} color={colors.borderStrong} />
+      <Txt variant="subheading" style={{ textAlign: 'center' }}>{title}</Txt>
+      {body ? <Txt variant="small" style={{ textAlign: 'center' }}>{body}</Txt> : null}
+      {children}
+    </View>
+  );
+}
+
+export function Loading() {
+  return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg }}><ActivityIndicator color={colors.accent} size="large" /></View>;
+}
+
+const styles = StyleSheet.create({
+  labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  stamp: { borderWidth: 1.5, borderRadius: radius.sm, paddingHorizontal: 7, paddingVertical: 3, alignSelf: 'flex-start' },
+  stampText: { fontFamily: fonts.monoSemibold, fontSize: 11, letterSpacing: 2 },
+  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.xl, padding: 18, gap: 14 },
+  cardDashed: { backgroundColor: 'transparent', borderStyle: 'dashed' },
+  panel: { backgroundColor: colors.surfaceSunk, borderRadius: radius.md, padding: 12, gap: 4 },
+  button: { height: 52, borderRadius: radius.md, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
+  buttonSmall: { height: 40, borderRadius: 10, paddingHorizontal: 14 },
+  buttonText: { fontFamily: fonts.bold, fontSize: 16 },
+  iconBtn: { borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.sm, gap: 12 },
+  input: { height: 52, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, color: colors.text, fontFamily: fonts.regular, fontSize: 16, paddingHorizontal: 16 },
+  empty: { alignItems: 'center', gap: 10, paddingVertical: 40, paddingHorizontal: 30 },
+});

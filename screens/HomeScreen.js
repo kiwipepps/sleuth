@@ -1,458 +1,320 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import {
-    View, Text, StyleSheet, FlatList, TouchableOpacity,
-    Image, ActivityIndicator, RefreshControl, Platform, StatusBar, Dimensions
-} from 'react-native';
-import { Alert } from '../utils/alert';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { View, ScrollView, RefreshControl, StyleSheet } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Alert } from '../utils/alert';
 import { supabase } from '../supabase';
-import ProfileScreen from './ProfileScreen';
 import TutorialModal from '../components/TutorialModal';
-import GameTimer from '../components/GameTimer';
+import {
+    Screen, Header, IconButton, Label, LinkLabel, Card, Panel, Stamp, Txt, Button, EmptyState, Loading,
+} from '../components/ui';
+import { colors, space } from '../theme';
+import { splitCases, closedLine } from '../utils/cases';
 
-const screenWidth = Dimensions.get("window").width;
-
+// Operations home. Sections: invites, in the field (active), lobby, and recently
+// closed cases (last 7 days, 3 at most; older ones live in Profile > Case files).
 export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
-    const [activeTab, setActiveTab] = useState('home'); 
-    const [games, setGames] = useState([]);
-    const [invites, setInvites] = useState([]);
+    const router = useRouter();
+    const [userId, setUserId] = useState(null);
+    const [username, setUsername] = useState('');
+    const [games, setGames] = useState([]);       // games I host or have accepted
+    const [invites, setInvites] = useState([]);   // games I've been invited to but not accepted
+    const [progress, setProgress] = useState({}); // gameId -> { done, total } for my missions
+    const [results, setResults] = useState({});   // gameId -> { mine, winner, recordedAt }
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
-    const [userId, setUserId] = useState(null);
-
-    const [profileScrollTick, setProfileScrollTick] = useState(0);
-
-    // Tutorial State
     const [isTutorialVisible, setTutorialVisible] = useState(false);
-
-    const router = useRouter();
+    const now = useNow(games.some(g => g.status === 'active'));
+    const archived = useRef(new Set());
 
     useEffect(() => {
-        getInitialData();
+        (async () => {
+            const { data: { user } } = await supabase.auth.getUser();
+            if (!user) return;
+            setUserId(user.id);
+            const { data: p } = await supabase.from('profiles').select('username').eq('id', user.id).maybeSingle();
+            if (p?.username) setUsername(p.username);
+        })();
         checkFirstLaunch();
     }, []);
 
-    // Refresh the lists whenever Home comes back into view (e.g. after joining a game)
+    // Refresh whenever Home comes back into view (after joining, finishing a game...)
     useFocusEffect(useCallback(() => {
         if (userId) fetchUserGames(userId);
     }, [userId]));
 
     const checkFirstLaunch = async () => {
         try {
-            const hasSeenTutorial = await AsyncStorage.getItem('hasSeenTutorial');
-            if (hasSeenTutorial === null) {
+            if ((await AsyncStorage.getItem('hasSeenTutorial')) === null) {
                 setTutorialVisible(true);
                 await AsyncStorage.setItem('hasSeenTutorial', 'true');
             }
-        } catch (error) {
-            console.error("Error checking tutorial status:", error);
-        }
+        } catch (e) { /* not critical */ }
     };
 
-    const getInitialData = async () => {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-            setUserId(user.id);
-            fetchUserGames(user.id);
-        }
-    };
+    const GAME_FIELDS = '*, mission_packs(name), game_participants(count)';
 
-    // The server ends expired games (every minute via pg_cron); this just nudges
-    // it straight away. Any player can call it, not only the host.
-    const handleAutoArchive = async (gameId) => {
-        await supabase.rpc('complete_game_if_expired', { p_game_id: gameId });
-    };
-
-    const fetchUserGames = async (currentUserId) => {
-        if (!currentUserId) return;
+    const fetchUserGames = async (me) => {
         try {
-            // Fetch hosted games
-            const { data: hostedGames } = await supabase
-                .from('games')
-                .select('*')
-                .eq('host_id', currentUserId);
+            const [{ data: hosted }, { data: joined }] = await Promise.all([
+                supabase.from('games').select(GAME_FIELDS).eq('host_id', me),
+                supabase.from('game_participants').select(`is_ready, games(${GAME_FIELDS})`).eq('user_id', me),
+            ]);
 
-            // Fetch joined games AND their is_ready status
-            const { data: participantData } = await supabase
-                .from('game_participants')
-                .select('is_ready, games(*)')
-                .eq('user_id', currentUserId);
-
+            const seen = new Map();
             const invitesList = [];
-            const operationsList = [];
-            const uniqueGamesMap = new Map();
-
-            // 1. Process Hosted Games (Hosts are automatically 'ready' for their own games)
-            (hostedGames || []).forEach(game => {
-                uniqueGamesMap.set(game.id, game);
-                operationsList.push(game);
-            });
-
-            // 2. Process Participant Games based on is_ready flag
-            (participantData || []).forEach(record => {
-                const game = record.games;
-                if (!game) return;
-                
-                // Skip if we already processed it as the host
-                if (uniqueGamesMap.has(game.id)) return;
-                
-                uniqueGamesMap.set(game.id, game);
-
-                // FIX: Instead of strict === false, we check if it is NOT true.
-                // This catches null, undefined, or explicitly false database returns.
-                if (record.is_ready !== true) {
-                    // Only show the invite if the game hasn't officially ended
-                    if (game.status !== 'completed') {
-                        invitesList.push(game);
-                    }
+            (hosted || []).forEach(g => seen.set(g.id, g));
+            (joined || []).forEach(r => {
+                const g = r.games;
+                if (!g || seen.has(g.id)) return;
+                if (r.is_ready !== true) {
+                    if (g.status !== 'completed') invitesList.push(g);
                 } else {
-                    operationsList.push(game);
+                    seen.set(g.id, g);
                 }
             });
-
-            // Sort both lists by newest first
-            invitesList.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-            operationsList.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-
+            const list = [...seen.values()].sort((a, b) => new Date(b.end_time || 0) - new Date(a.end_time || 0));
             setInvites(invitesList);
-            setGames(operationsList);
+            setGames(list);
+
+            // My mission progress in active games
+            const activeIds = list.filter(g => g.status === 'active').map(g => g.id);
+            if (activeIds.length) {
+                const { data: ms } = await supabase.from('user_missions')
+                    .select('game_id, completed').eq('user_id', me).in('game_id', activeIds);
+                const p = {};
+                (ms || []).forEach(m => {
+                    p[m.game_id] = p[m.game_id] || { done: 0, total: 0 };
+                    p[m.game_id].total += 1;
+                    if (m.completed) p[m.game_id].done += 1;
+                });
+                setProgress(p);
+            } else setProgress({});
+
+            // Results for finished games: my place, and the winner for local games
+            const doneIds = list.filter(g => g.status === 'completed').map(g => g.id);
+            if (doneIds.length) {
+                const { data: rs } = await supabase.from('game_results')
+                    .select('game_id, user_id, display_name, place, catches, missions_completed, recorded_at')
+                    .in('game_id', doneIds);
+                const r = {};
+                (rs || []).forEach(x => {
+                    r[x.game_id] = r[x.game_id] || { recordedAt: x.recorded_at };
+                    if (x.user_id === me) r[x.game_id].mine = x;
+                    if (x.place === 1 && !r[x.game_id].winner) r[x.game_id].winner = x;
+                });
+                setResults(r);
+            } else setResults({});
         } catch (error) {
-            console.error("Error fetching games:", error.message);
+            console.error('Error fetching games:', error.message);
         } finally {
             setLoading(false);
             setRefreshing(false);
         }
     };
 
-    const handleDeleteGame = async (gameId, gameName) => {
-        Alert.alert(
-            "Terminate Operation?",
-            `Are you sure you want to delete "${gameName}"?`,
-            [
-                { text: "Cancel", style: "cancel" },
-                {
-                    text: "Delete",
-                    style: "destructive",
-                    onPress: async () => {
-                        try {
-                            const { error } = await supabase.from('games').delete().eq('id', gameId);
-                            if (error) throw error;
-                            setGames(prev => prev.filter(g => g.id !== gameId));
-                        } catch (err) {
-                            Alert.alert("Error", "Could not delete game.");
-                        }
-                    }
-                }
-            ]
-        );
+    // The server ends expired games every minute; this nudges it straight away.
+    const nudgeExpired = (gameId) => {
+        if (archived.current.has(gameId)) return;
+        archived.current.add(gameId);
+        supabase.rpc('complete_game_if_expired', { p_game_id: gameId })
+            .then(() => userId && fetchUserGames(userId));
     };
 
-    // --- FIX: Updated with .select() to catch RLS errors silently blocking the update
+    const routeFor = (g) => g.status === 'active' ? 'play' : g.status === 'completed' ? 'debrief' : 'lobby';
+    const open = (g) => onJoinGame(g.id, routeFor(g), g.host_id);
+
+    const handleDeleteGame = (game) => {
+        Alert.alert('Shred this operation?', `"${game.game_name}" will be deleted for everyone. This can't be undone.`, [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Delete', style: 'destructive', onPress: async () => {
+                const { error } = await supabase.from('games').delete().eq('id', game.id);
+                if (error) return Alert.alert('Error', 'Could not delete the operation.');
+                setGames(prev => prev.filter(g => g.id !== game.id));
+            } },
+        ]);
+    };
+
     const handleAcceptInvite = async (game) => {
-        try {
-            // Update the user's status to ready in the database
-            const { data, error } = await supabase.from('game_participants')
-                .update({ is_ready: true })
-                .eq('game_id', game.id)
-                .eq('user_id', userId)
-                .select();
-            
-            if (error) throw error;
-
-            if (!data || data.length === 0) {
-                return Alert.alert("Permission Denied", "This invitation is no longer available.");
-            }
-
-            // Optimistically update the UI to instantly move it to "My Operations"
-            setInvites(prev => prev.filter(inv => inv.id !== game.id));
-            setGames(prev => [game, ...prev]);
-
-            // Determine where to send them based on the CURRENT game status
-            const isExpired = new Date(game.end_time).getTime() < new Date().getTime();
-            const displayStatus = (game.status === 'completed' || (game.status === 'active' && isExpired)) 
-                ? 'completed' : (game.status || 'lobby');
-            
-            const route = displayStatus === 'active' ? 'play' : displayStatus === 'completed' ? 'debrief' : 'lobby';
-            
-            onJoinGame(game.id, route, game.host_id);
-        } catch (err) {
-            console.error(err);
-            Alert.alert("Error", "Could not accept the invitation.");
-        }
+        const { data, error } = await supabase.from('game_participants')
+            .update({ is_ready: true }).eq('game_id', game.id).eq('user_id', userId).select();
+        if (error || !data?.length) return Alert.alert('Invite unavailable', 'This invitation is no longer available.');
+        setInvites(prev => prev.filter(i => i.id !== game.id));
+        open(game);
     };
 
     const handleDeclineInvite = async (gameId) => {
-        try {
-            // Removing the participant row cascades to its missions and callouts.
-            const { error } = await supabase.from('game_participants')
-                .delete()
-                .eq('game_id', gameId)
-                .eq('user_id', userId);
-            
-            if (error) throw error;
-            
-            // Optimistically remove from UI
-            setInvites(prev => prev.filter(inv => inv.id !== gameId));
-        } catch (err) {
-            console.error(err);
-            Alert.alert("Error", "Could not decline the invitation.");
-        }
+        const { error } = await supabase.from('game_participants').delete().eq('game_id', gameId).eq('user_id', userId);
+        if (error) return Alert.alert('Error', 'Could not decline the invitation.');
+        setInvites(prev => prev.filter(i => i.id !== gameId));
     };
 
-    // The scanner is its own screen (app/scan.js)
-    const openScanner = () => router.push('/scan');
+    if (loading) return <Loading />;
 
-    const renderGameItem = ({ item }) => {
-        const isHost = item.host_id === userId;
-        const isExpired = new Date(item.end_time).getTime() < new Date().getTime();
-        const displayStatus = (item.status === 'completed' || (item.status === 'active' && isExpired)) 
-            ? 'completed' 
-            : (item.status || 'lobby');
-
-        return (
-            <View style={styles.cardWrapper}>
-                <TouchableOpacity
-                    style={styles.gameCard}
-                    onPress={() => onJoinGame(item.id, displayStatus === 'active' ? 'play' : displayStatus === 'completed' ? 'debrief' : 'lobby', item.host_id)}
-                >
-                    {item.cover_image ? (
-                        <Image source={{ uri: item.cover_image }} style={styles.cardImage} />
-                    ) : (
-                        <View style={[styles.cardImage, styles.placeholderContainer]}>
-                            <Ionicons name="map-outline" size={40} color="#ccc" />
-                        </View>
-                    )}
-
-                    <View style={styles.cardOverlay}>
-                        {displayStatus === 'active' && (
-                            <GameTimer 
-                                endTime={item.end_time} 
-                                onExpire={() => handleAutoArchive(item.id)} 
-                            />
-                        )}
-                        
-                        <View style={[
-                            styles.statusBadge, 
-                            displayStatus === 'active' ? styles.activeBadge : 
-                            displayStatus === 'completed' ? styles.completedBadge : styles.lobbyBadge
-                        ]}>
-                            <Text style={[styles.statusText, displayStatus === 'completed' && styles.completedText]}>
-                                {displayStatus.toUpperCase()}
-                            </Text>
-                        </View>
-                    </View>
-
-                    <View style={styles.cardFooter}>
-                        <View style={{ flex: 1 }}>
-                            <Text style={styles.gameName} numberOfLines={1}>{item.game_name}</Text>
-                            <View style={styles.metaRow}>
-                                <Ionicons name={item.is_local ? "phone-portrait-outline" : "globe-outline"} size={12} color="#888" />
-                                <Text style={styles.metaText}>{item.is_local ? " Local" : " Online"}</Text>
-                                {isHost && (
-                                    <View style={styles.hostIndicator}>
-                                        <Text style={styles.hostIndicatorText}>HOST</Text>
-                                    </View>
-                                )}
-                            </View>
-                        </View>
-                        <Ionicons name="chevron-forward" size={20} color="#ccc" />
-                    </View>
-                </TouchableOpacity>
-
-                {isHost && (
-                    <TouchableOpacity
-                        style={styles.deleteIconBtn}
-                        onPress={() => handleDeleteGame(item.id, item.game_name)}
-                    >
-                        <Ionicons name="trash-outline" size={20} color="#ff3b30" />
-                    </TouchableOpacity>
-                )}
-            </View>
-        );
-    };
-
-    const renderContent = () => {
-        if (loading) return <View style={styles.center}><ActivityIndicator size="large" color="#000" /></View>;
-
-        switch (activeTab) {
-            case 'packs':
-                return <View style={styles.center}><Ionicons name="layers" size={60} color="#eee" /><Text style={styles.comingSoon}>Mission Packs Coming Soon</Text></View>;
-            case 'achievements':
-                return <View style={styles.center}><Ionicons name="trophy" size={60} color="#eee" /><Text style={styles.comingSoon}>Awards Coming Soon</Text></View>;
-            case 'profile':
-                return <ProfileScreen resetScrollTick={profileScrollTick} sessionUser={sessionUser} />;
-            default:
-                return (
-                    <FlatList
-                        data={games}
-                        keyExtractor={(item) => item.id}
-                        renderItem={renderGameItem}
-                        contentContainerStyle={styles.list}
-                        showsVerticalScrollIndicator={false}
-                        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => fetchUserGames(userId)} tintColor="#000" />}
-                        
-                        ListHeaderComponent={
-                            <View>
-                                {invites.length > 0 && (
-                                    <View style={styles.invitesSection}>
-                                        <Text style={styles.sectionHeader}>Incoming Operations ({invites.length})</Text>
-                                        {invites.map(item => (
-                                            <View key={item.id} style={styles.inviteCard}>
-                                                <View style={styles.inviteInfo}>
-                                                    <View style={styles.inviteIconWrapper}>
-                                                        <Ionicons name="mail-unread" size={24} color="#007AFF" />
-                                                    </View>
-                                                    <View style={{flex: 1}}>
-                                                        <Text style={styles.inviteGameName} numberOfLines={1}>{item.game_name}</Text>
-                                                        <Text style={styles.inviteSubText}>
-                                                            {item.status === 'active' ? "Operation active. Agents waiting." : "Waiting for agents in lobby..."}
-                                                        </Text>
-                                                    </View>
-                                                </View>
-                                                <View style={styles.inviteActions}>
-                                                    <TouchableOpacity style={[styles.inviteBtn, styles.declineBtn]} onPress={() => handleDeclineInvite(item.id)}>
-                                                        <Text style={styles.declineBtnText}>Decline</Text>
-                                                    </TouchableOpacity>
-                                                    <TouchableOpacity style={[styles.inviteBtn, styles.acceptBtn]} onPress={() => handleAcceptInvite(item)}>
-                                                        <Text style={styles.acceptBtnText}>{item.status === 'active' ? "Join Active Game" : "Enter Lobby"}</Text>
-                                                    </TouchableOpacity>
-                                                </View>
-                                            </View>
-                                        ))}
-                                    </View>
-                                )}
-                                {games.length > 0 && (
-                                    <Text style={[styles.sectionHeader, { marginTop: invites.length > 0 ? 10 : 0 }]}>My Operations</Text>
-                                )}
-                            </View>
-                        }
-                        ListEmptyComponent={
-                            invites.length === 0 ? (
-                                <View style={styles.emptyContainer}>
-                                    <Ionicons name="document-text-outline" size={60} color="#f0f0f0" />
-                                    <Text style={styles.emptyTitle}>No Missions Yet</Text>
-                                    <Text style={styles.emptySub}>Create an operation to begin.</Text>
-                                </View>
-                            ) : null
-                        }
-                    />
-                );
-        }
-    };
+    const active = games.filter(g => g.status === 'active');
+    const lobby = games.filter(g => g.status !== 'active' && g.status !== 'completed');
+    const { recent } = splitCases(games.filter(g => g.status === 'completed'), results, now);
+    const nothing = !invites.length && !active.length && !lobby.length && !recent.length;
 
     return (
-        <SafeAreaView style={styles.safeArea} edges={['top']}>
-            <StatusBar barStyle="dark-content" />
-            <View style={styles.container}>
-                
-                {activeTab === 'home' && (
-                    <View style={styles.header}>
-                        <View>
-                            <Text style={styles.headerLabel}>Intelligence Brief</Text>
-                            <Text style={styles.headerTitle}>Operations</Text>
-                        </View>
-                        <View style={styles.headerActions}>
-                            <TouchableOpacity onPress={() => setTutorialVisible(true)} style={styles.scanBtn}>
-                                <Ionicons name="help-outline" size={24} color="#000" />
-                            </TouchableOpacity>
-
-                            <TouchableOpacity onPress={openScanner} style={styles.scanBtn}>
-                                <Ionicons name="qr-code-outline" size={24} color="#000" />
-                            </TouchableOpacity>
-                            <TouchableOpacity onPress={onCreatePress} style={styles.addBtn}>
-                                <Ionicons name="add" size={28} color="#fff" />
-                            </TouchableOpacity>
-                        </View>
-                    </View>
+        <Screen>
+            <Header
+                kicker={username ? `Agent file · ${username}` : 'Agent file'}
+                title="Operations"
+                right={<>
+                    <IconButton icon="document-text-outline" label="Field manual: how to play" onPress={() => setTutorialVisible(true)} />
+                    <IconButton icon="scan-outline" label="Scan to join" onPress={() => router.push('/scan')} />
+                </>}
+            />
+            <ScrollView
+                contentContainerStyle={styles.list}
+                showsVerticalScrollIndicator={false}
+                refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.accent}
+                    onRefresh={() => { setRefreshing(true); fetchUserGames(userId); }} />}
+            >
+                {invites.length > 0 && (
+                    <Section label={`Incoming · ${invites.length}`}>
+                        {invites.map(g => (
+                            <Card key={g.id} style={{ borderColor: colors.accent }}>
+                                <View style={styles.row}>
+                                    <View style={styles.grow}>
+                                        <Txt variant="subheading" numberOfLines={1}>{g.game_name}</Txt>
+                                        <Txt variant="small">{g.status === 'active' ? 'Under way · agents waiting' : 'Lobby · waiting for agents'}</Txt>
+                                    </View>
+                                    <Stamp tilt={-3}>Invite</Stamp>
+                                </View>
+                                <View style={styles.row}>
+                                    <Button title="Decline" variant="secondary" small style={styles.grow} onPress={() => handleDeclineInvite(g.id)} />
+                                    <Button title={g.status === 'active' ? 'Join game' : 'Enter lobby'} small style={styles.grow} onPress={() => handleAcceptInvite(g)} />
+                                </View>
+                            </Card>
+                        ))}
+                    </Section>
                 )}
 
-                <View style={styles.content}>
-                    {renderContent()}
-                </View>
+                {active.length > 0 && (
+                    <Section label="In the field">
+                        {active.map(g => {
+                            const left = new Date(g.end_time).getTime() - now;
+                            if (left <= 0) nudgeExpired(g.id);
+                            const mine = progress[g.id];
+                            return (
+                                <Card key={g.id} onLongPress={g.host_id === userId ? () => handleDeleteGame(g) : undefined}>
+                                    <View style={styles.row}>
+                                        <View style={styles.grow}>
+                                            <Txt variant="heading" numberOfLines={1}>{g.game_name}</Txt>
+                                            <Txt variant="small">{meta(g, userId)}</Txt>
+                                        </View>
+                                        <Stamp tilt={-4}>Active</Stamp>
+                                    </View>
+                                    <View style={styles.row}>
+                                        <Panel style={styles.grow}>
+                                            <Txt variant="stat" color={colors.accent}>{formatLeft(left)}</Txt>
+                                            <Txt variant="caption">until debrief</Txt>
+                                        </Panel>
+                                        <Panel style={styles.grow}>
+                                            {mine ? <>
+                                                <Txt variant="stat">{mine.done} / {mine.total}</Txt>
+                                                <Txt variant="caption">missions done</Txt>
+                                            </> : <>
+                                                <Txt variant="stat">{count(g)}</Txt>
+                                                <Txt variant="caption">agents</Txt>
+                                            </>}
+                                        </Panel>
+                                    </View>
+                                    <Button title={g.is_local ? 'Open operation' : 'Open my missions'} onPress={() => open(g)} />
+                                </Card>
+                            );
+                        })}
+                    </Section>
+                )}
 
-                <View style={styles.navBar}>
-                    <TouchableOpacity style={styles.navItem} onPress={() => setActiveTab('home')}>
-                        <Ionicons name={activeTab === 'home' ? "home" : "home-outline"} size={22} color={activeTab === 'home' ? "#000" : "#aaa"} />
-                        <Text style={[styles.navText, activeTab === 'home' && styles.navTextActive]}>Home</Text>
-                    </TouchableOpacity>
-                    {/* Packs and Awards tabs return once those features exist (see roadmap) */}
-                    <TouchableOpacity style={styles.navItem} onPress={() => {
-                        if (activeTab === 'profile') {
-                            setProfileScrollTick(prev => prev + 1);
-                        } else {
-                            setActiveTab('profile');
-                        }
-                    }}>
-                        <Ionicons name={activeTab === 'profile' ? "person" : "person-outline"} size={22} color={activeTab === 'profile' ? "#000" : "#aaa"} />
-                        <Text style={[styles.navText, activeTab === 'profile' && styles.navTextActive]}>Profile</Text>
-                    </TouchableOpacity>
-                </View>
+                {lobby.length > 0 && (
+                    <Section label="Assembling">
+                        {lobby.map(g => (
+                            <Card key={g.id} style={styles.compact} onPress={() => open(g)}
+                                onLongPress={g.host_id === userId ? () => handleDeleteGame(g) : undefined}
+                                accessibilityLabel={`${g.game_name}, lobby`}>
+                                <View style={styles.grow}>
+                                    <Txt variant="subheading" numberOfLines={1}>{g.game_name}</Txt>
+                                    <Txt variant="small">Lobby · {count(g)} {count(g) === 1 ? 'agent' : 'agents'}{g.host_id === userId ? ' · you host' : ''}</Txt>
+                                </View>
+                                <Stamp tone="muted">Lobby</Stamp>
+                            </Card>
+                        ))}
+                    </Section>
+                )}
 
+                {recent.length > 0 && (
+                    <Section label="Case closed · last 7 days" right={<LinkLabel onPress={() => router.push('/profile')}>All files</LinkLabel>}>
+                        {recent.map(g => (
+                            <Card key={g.id} variant="dashed" style={styles.compact} onPress={() => open(g)}
+                                accessibilityLabel={`${g.game_name}, case closed`}>
+                                <View style={styles.grow}>
+                                    <Txt variant="subheading" color={colors.textDim} numberOfLines={1}>{g.game_name}</Txt>
+                                    <Txt variant="small">{closedLine(results[g.id])}</Txt>
+                                </View>
+                                <Stamp tone="danger" tilt={3}>Closed</Stamp>
+                            </Card>
+                        ))}
+                    </Section>
+                )}
 
-                <TutorialModal visible={isTutorialVisible} onClose={() => setTutorialVisible(false)} />
-            </View>
-        </SafeAreaView>
+                {nothing && (
+                    <EmptyState title="No open files" body="Start a new operation, or scan a host's code to join theirs." />
+                )}
+
+                <Button title="New operation" icon="add" variant="dashed" onPress={onCreatePress} style={{ height: 54, marginTop: space.sm }} />
+                {games.some(g => g.host_id === userId && g.status !== 'completed') && (
+                    <Txt variant="caption" style={{ textAlign: 'center' }}>Hold an operation you host to delete it.</Txt>
+                )}
+            </ScrollView>
+
+            <TutorialModal visible={isTutorialVisible} onClose={() => setTutorialVisible(false)} />
+        </Screen>
     );
 }
 
+function Section({ label, right, children }) {
+    return (
+        <View style={{ gap: 12 }}>
+            <Label right={right}>{label}</Label>
+            {children}
+        </View>
+    );
+}
+
+// Ticks every second while something on screen is counting down.
+function useNow(ticking) {
+    const [now, setNow] = useState(Date.now());
+    useEffect(() => {
+        setNow(Date.now());
+        if (!ticking) return;
+        const t = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(t);
+    }, [ticking]);
+    return now;
+}
+
+const count = (g) => g.game_participants?.[0]?.count ?? 0;
+
+function meta(g, me) {
+    const bits = [g.mission_packs?.name, `${count(g)} agents`, g.is_local ? 'one phone' : null, g.host_id === me ? 'you host' : null];
+    return bits.filter(Boolean).join(' · ');
+}
+
+function formatLeft(ms) {
+    if (ms <= 0) return '00:00:00';
+    const s = Math.floor(ms / 1000);
+    const d = Math.floor(s / 86400);
+    const pad = (n) => String(n).padStart(2, '0');
+    const hms = `${pad(Math.floor((s % 86400) / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+    return d > 0 ? `${d}d ${hms.slice(0, 5)}` : hms;
+}
+
 const styles = StyleSheet.create({
-    safeArea: { flex: 1, backgroundColor: '#fff' },
-    container: { flex: 1 },
-    header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 25, paddingTop: 10, paddingBottom: 15 },
-    headerLabel: { fontSize: 12, fontWeight: '700', color: '#aaa', textTransform: 'uppercase', letterSpacing: 1 },
-    headerTitle: { fontSize: 32, fontWeight: '900', color: '#000', letterSpacing: -1 },
-    
-    headerActions: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-    scanBtn: { backgroundColor: '#f0f0f0', width: 44, height: 44, borderRadius: 14, justifyContent: 'center', alignItems: 'center' },
-    addBtn: { backgroundColor: '#000', width: 44, height: 44, borderRadius: 14, justifyContent: 'center', alignItems: 'center' },
-    
-    content: { flex: 1 },
-    list: { paddingHorizontal: 20, paddingBottom: 40, paddingTop: 10 },
-
-    invitesSection: { marginBottom: 20 },
-    sectionHeader: { fontSize: 13, fontWeight: '800', color: '#888', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 15, marginLeft: 5 },
-    inviteCard: { backgroundColor: '#F4F9FF', borderRadius: 20, padding: 18, marginBottom: 12, borderWidth: 1, borderColor: '#D3E8FF' },
-    inviteInfo: { flexDirection: 'row', alignItems: 'center', marginBottom: 15 },
-    inviteIconWrapper: { width: 46, height: 46, borderRadius: 23, backgroundColor: '#E1F0FF', justifyContent: 'center', alignItems: 'center', marginRight: 15 },
-    inviteGameName: { fontSize: 18, fontWeight: '800', color: '#003366', marginBottom: 2 },
-    inviteSubText: { fontSize: 13, color: '#0066CC', fontWeight: '600' },
-    inviteActions: { flexDirection: 'row', gap: 10 },
-    inviteBtn: { flex: 1, paddingVertical: 12, borderRadius: 12, alignItems: 'center' },
-    declineBtn: { backgroundColor: '#E8F2FC' },
-    declineBtnText: { color: '#0066CC', fontWeight: '800', fontSize: 13 },
-    acceptBtn: { backgroundColor: '#007AFF', shadowColor: '#007AFF', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.2, shadowRadius: 4, elevation: 2 },
-    acceptBtnText: { color: '#fff', fontWeight: '800', fontSize: 13 },
-
-    cardWrapper: { position: 'relative', marginBottom: 20 },
-    gameCard: { backgroundColor: '#fff', borderRadius: 24, borderWidth: 1, borderColor: '#f0f0f0', overflow: 'hidden', elevation: 3, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.08, shadowRadius: 12 },
-    deleteIconBtn: { position: 'absolute', bottom: 100, right: 15, backgroundColor: 'rgba(255,255,255,0.9)', width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center', zIndex: 10, borderWidth: 1, borderColor: '#eee' },
-    cardImage: { width: '100%', height: 180 },
-    placeholderContainer: { backgroundColor: '#f9f9f9', justifyContent: 'center', alignItems: 'center' },
-    cardOverlay: { position: 'absolute', top: 15, right: 15, flexDirection: 'row', gap: 8, alignItems: 'center' },
-    statusBadge: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10 },
-    activeBadge: { backgroundColor: '#E8F5E9' },
-    lobbyBadge: { backgroundColor: '#FFF3E0' },
-    completedBadge: { backgroundColor: '#F5F5F5' },
-    statusText: { fontSize: 10, fontWeight: '900', color: '#444' },
-    completedText: { color: '#aaa' },
-    cardFooter: { padding: 20, flexDirection: 'row', alignItems: 'center' },
-    gameName: { fontSize: 20, fontWeight: '800', color: '#000', marginBottom: 4 },
-    metaRow: { flexDirection: 'row', alignItems: 'center' },
-    metaText: { fontSize: 13, color: '#888', fontWeight: '500' },
-    hostIndicator: { backgroundColor: '#000', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, marginLeft: 10 },
-    hostIndicatorText: { color: '#fff', fontSize: 9, fontWeight: '900' },
-    
-    navBar: { flexDirection: 'row', backgroundColor: '#fff', paddingTop: 12, paddingBottom: Platform.OS === 'ios' ? 25 : 15, borderTopWidth: 1, borderTopColor: '#f0f0f0', justifyContent: 'space-around', alignItems: 'center' },
-    navItem: { alignItems: 'center', gap: 4 },
-    navText: { fontSize: 10, fontWeight: '800', color: '#aaa' },
-    navTextActive: { color: '#000' },
-    center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-    comingSoon: { marginTop: 15, color: '#ccc', fontWeight: '700' },
-    emptyContainer: { alignItems: 'center', marginTop: 50, paddingHorizontal: 40 },
-    emptyTitle: { fontSize: 20, fontWeight: '900', marginTop: 15 },
-    emptySub: { fontSize: 14, color: '#aaa', textAlign: 'center', marginTop: 10 },
-
+    list: { paddingHorizontal: space.xl, paddingTop: space.lg, paddingBottom: 40, gap: 24 },
+    row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    grow: { flex: 1, gap: 4 },
+    compact: { flexDirection: 'row', alignItems: 'center', paddingVertical: 16 },
 });

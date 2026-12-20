@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { colors, fonts } from '../theme';
 
 const { width } = Dimensions.get('window');
 
@@ -42,7 +43,7 @@ const SLIDES = [
     {
         id: '6',
         title: 'How to Win',
-        description: 'The agent who completes the most missions before the operation timer runs out wins. Good luck!',
+        description: 'Most missions completed when the timer runs out wins. Tied? Most catches decides it, then fewest failed missions. Good luck, Agent.',
         icon: 'trophy-outline'
     }
 ];
@@ -68,7 +69,8 @@ export default function TutorialModal({ visible, onClose }) {
 
     const renderItem = ({ item }) => (
         <View style={styles.slide}>
-            <Ionicons name={item.icon} size={120} color="#000" style={styles.icon} />
+            <View style={styles.iconRing}><Ionicons name={item.icon} size={64} color={colors.accent} /></View>
+            <Text style={styles.kicker}>{`BRIEFING ${item.id} / ${SLIDES.length}`}</Text>
             <Text style={styles.title}>{item.title}</Text>
             <Text style={styles.description}>{item.description}</Text>
         </View>
@@ -111,7 +113,7 @@ export default function TutorialModal({ visible, onClose }) {
                 <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 20) + 20 }]}>
                     <TouchableOpacity style={styles.button} onPress={nextSlide}>
                         <Text style={styles.buttonText}>
-                            {currentIndex === SLIDES.length - 1 ? "Start Mission" : "Next"}
+                            {currentIndex === SLIDES.length - 1 ? "Got it" : "Next"}
                         </Text>
                     </TouchableOpacity>
                 </View>
@@ -121,17 +123,18 @@ export default function TutorialModal({ visible, onClose }) {
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#fff' },
+    container: { flex: 1, backgroundColor: colors.bg },
     skipButton: { position: 'absolute', right: 20, zIndex: 10, padding: 10 },
-    skipText: { fontSize: 16, color: '#888', fontWeight: 'bold' },
-    slide: { width, flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40 },
-    icon: { marginBottom: 40 },
-    title: { fontSize: 28, fontWeight: '900', color: '#000', marginBottom: 15, textAlign: 'center' },
-    description: { fontSize: 16, color: '#666', textAlign: 'center', lineHeight: 24 },
+    skipText: { fontSize: 15, color: colors.muted, fontFamily: fonts.semibold },
+    slide: { width, flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 36 },
+    iconRing: { width: 132, height: 132, borderRadius: 66, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', marginBottom: 36 },
+    kicker: { fontFamily: fonts.mono, fontSize: 12, letterSpacing: 2, color: colors.muted, marginBottom: 10 },
+    title: { fontSize: 28, fontFamily: fonts.heavy, letterSpacing: -0.5, color: colors.text, marginBottom: 14, textAlign: 'center' },
+    description: { fontSize: 16, fontFamily: fonts.regular, color: colors.textDim, textAlign: 'center', lineHeight: 24 },
     pagination: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginBottom: 10 },
-    dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#ccc', marginHorizontal: 5 },
-    activeDot: { backgroundColor: '#000', width: 20 },
-    footer: { paddingHorizontal: 30 },
-    button: { backgroundColor: '#000', paddingVertical: 18, borderRadius: 16, alignItems: 'center' },
-    buttonText: { color: '#fff', fontSize: 18, fontWeight: 'bold' }
+    dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.borderStrong, marginHorizontal: 5 },
+    activeDot: { backgroundColor: colors.accent, width: 20 },
+    footer: { paddingHorizontal: 24 },
+    button: { backgroundColor: colors.accent, height: 52, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+    buttonText: { color: colors.accentText, fontSize: 16, fontFamily: fonts.bold },
 });
