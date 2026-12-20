@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { Alert } from '../utils/alert';
 import { supabase } from '../supabase';
+import { sendPasswordReset } from '../utils/passwordReset';
 
 export default function LoginScreen({ onSignUpLink }) {
     const [email, setEmail] = useState('');
@@ -17,6 +18,13 @@ export default function LoginScreen({ onSignUpLink }) {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) Alert.alert("Login Failed", error.message);
         setLoading(false);
+    }
+
+    async function handleForgotPassword() {
+        if (!email.trim()) return Alert.alert("Forgot password?", "Type your email address above, then tap Forgot password again.");
+        const { error } = await sendPasswordReset(email);
+        if (error) return Alert.alert("Couldn't send reset email", error.message);
+        Alert.alert("Check your email", `We sent a password reset link to ${email.trim()}. Open it on this phone.`);
     }
 
     return (
@@ -46,6 +54,10 @@ export default function LoginScreen({ onSignUpLink }) {
                     {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Sign In</Text>}
                 </TouchableOpacity>
 
+                <TouchableOpacity onPress={handleForgotPassword} style={styles.forgotContainer}>
+                    <Text style={styles.forgotText}>Forgot password?</Text>
+                </TouchableOpacity>
+
                 <TouchableOpacity onPress={onSignUpLink} style={styles.linkContainer}>
                     <Text style={styles.linkText}>New here? <Text style={styles.linkBold}>Create Account</Text></Text>
                 </TouchableOpacity>
@@ -66,6 +78,8 @@ const styles = StyleSheet.create({
     button: { backgroundColor: '#000', padding: 22, borderRadius: 18, width: '100%', alignItems: 'center', marginTop: 10 },
     buttonText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
     linkContainer: { marginTop: 25 },
+    forgotContainer: { marginTop: 18, padding: 6 },
+    forgotText: { fontSize: 15, color: '#666', fontWeight: '600' },
     linkText: { fontSize: 16, color: '#666' },
     linkBold: { color: '#007AFF', fontWeight: 'bold' }
 });

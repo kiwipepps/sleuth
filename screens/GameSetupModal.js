@@ -20,6 +20,7 @@ export default function GameSetupModal({ visible, onClose, onCreated, userId }) 
     const [gameName, setGameName] = useState('');
     const [image, setImage] = useState(null);
     const [isLocal, setIsLocal] = useState(false);
+    const [liveFeed, setLiveFeed] = useState(true);
     const [missionCount, setMissionCount] = useState(3);
     const [calloutCount, setCalloutCount] = useState(2);
     const [selectedPack, setSelectedPack] = useState(null);
@@ -96,6 +97,7 @@ export default function GameSetupModal({ visible, onClose, onCreated, userId }) 
                     p_mission_limit: missionCount,
                     p_callout_limit: calloutCount,
                     p_player_names: localPlayers,
+                    p_live_feed: liveFeed,
                 });
                 if (error) throw error;
                 onCreated(gameId, 'local-reveal', userId);
@@ -112,6 +114,7 @@ export default function GameSetupModal({ visible, onClose, onCreated, userId }) 
                 pack_id: selectedPack.id,
                 mission_limit: missionCount,
                 callout_limit: calloutCount,
+                live_feed: liveFeed,
                 status: 'lobby'
             }]).select().single();
             if (gameError) throw gameError;
@@ -134,7 +137,7 @@ export default function GameSetupModal({ visible, onClose, onCreated, userId }) 
     };
 
     const resetForm = () => {
-        setStep(1); setGameName(''); setImage(null); setLocalPlayers(['', '']); setIsLocal(false);
+        setStep(1); setGameName(''); setImage(null); setLocalPlayers(['', '']); setIsLocal(false); setLiveFeed(true);
         setEndDate(new Date(Date.now() + 24 * 60 * 60 * 1000));
         setMissionCount(3); setCalloutCount(2); setSelectedPack(null);
         onClose();
@@ -204,6 +207,18 @@ export default function GameSetupModal({ visible, onClose, onCreated, userId }) 
                                     <Switch
                                         value={isLocal}
                                         onValueChange={setIsLocal}
+                                        trackColor={{ false: "#ddd", true: "#000" }}
+                                    />
+                                </View>
+
+                                <View style={styles.row}>
+                                    <View style={{ flex: 1, paddingRight: 12 }}>
+                                        <Text style={styles.rowTitle}>Live Intel Feed</Text>
+                                        <Text style={styles.rowSub}>Show completed missions and catches as they happen</Text>
+                                    </View>
+                                    <Switch
+                                        value={liveFeed}
+                                        onValueChange={setLiveFeed}
                                         trackColor={{ false: "#ddd", true: "#000" }}
                                     />
                                 </View>

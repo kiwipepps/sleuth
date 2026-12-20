@@ -85,7 +85,7 @@ export default function SignUpScreen({ onLoginLink }) {
                 throw error;
             }
 
-            Alert.alert("Success", "Intelligence account created! Please verify your email.");
+            Alert.alert("Welcome, Agent", "Your account is ready.");
             onLoginLink(); 
         } catch (error) {
             Alert.alert("Sign Up Error", error.message);

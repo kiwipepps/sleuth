@@ -378,14 +378,7 @@ export default function HomeScreen({ onCreatePress, onJoinGame, sessionUser }) {
                         <Ionicons name={activeTab === 'home' ? "home" : "home-outline"} size={22} color={activeTab === 'home' ? "#000" : "#aaa"} />
                         <Text style={[styles.navText, activeTab === 'home' && styles.navTextActive]}>Home</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity style={styles.navItem} onPress={() => setActiveTab('packs')}>
-                        <Ionicons name={activeTab === 'packs' ? "layers" : "layers-outline"} size={22} color={activeTab === 'packs' ? "#000" : "#aaa"} />
-                        <Text style={[styles.navText, activeTab === 'packs' && styles.navTextActive]}>Packs</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={styles.navItem} onPress={() => setActiveTab('achievements')}>
-                        <Ionicons name={activeTab === 'achievements' ? "trophy" : "trophy-outline"} size={22} color={activeTab === 'achievements' ? "#000" : "#aaa"} />
-                        <Text style={[styles.navText, activeTab === 'achievements' && styles.navTextActive]}>Awards</Text>
-                    </TouchableOpacity>
+                    {/* Packs and Awards tabs return once those features exist (see roadmap) */}
                     <TouchableOpacity style={styles.navItem} onPress={() => {
                         if (activeTab === 'profile') {
                             setProfileScrollTick(prev => prev + 1);

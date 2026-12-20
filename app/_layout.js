@@ -17,6 +17,8 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (session === undefined) return;
+    // The password reset screen handles its own sign-in from the email link
+    if (segments[0] === 'reset-password') return;
     const inAuthGroup = segments[0] === '(auth)';
     if (!session && !inAuthGroup) {
       router.replace('/(auth)/login');

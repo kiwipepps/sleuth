@@ -24,7 +24,8 @@ The schema lives in `supabase/migrations/`:
 | File | What it is |
 | --- | --- |
 | `20260304000000_baseline.sql` | Snapshot of the schema as originally built in the dashboard |
-| `20261218030000_harden_rls.sql` | Locks down row-level security and adds the game RPCs |
+| `20261218031441_harden_rls.sql` | Locks down row-level security and adds the game RPCs |
+| `20261220010000_game_rules_v2.sql` | No duplicate missions, game results, pack ownership, live feed switch, account deletion |
 
 Game actions go through Postgres functions, so the rules are enforced server-side:
 
@@ -37,6 +38,9 @@ Game actions go through Postgres functions, so the rules are enforced server-sid
 | `get_game_stats(game_id)` | Play: Intel dashboard counts |
 | `complete_game_if_expired(game_id)` | Ends a game past its deadline. A pg_cron job also runs this every minute |
 | `username_available(name)` | Signup handle check |
+| `delete_my_account()` | Profile: in-app account deletion |
+
+When a game ends, a trigger writes `game_results` (place, missions completed, catches, failed): most missions wins, ties go to most catches, then fewest failed. Missions are dealt without duplicates while the pack lasts. Paid packs: `mission_packs.is_free` + `pack_purchases`; only the host needs to own a pack.
 
 Privacy rules: during a game, players can see only their own missions (local-game hosts see all of them). Once a game is completed, everyone in it can see everything.
 
@@ -48,3 +52,18 @@ npx supabase link --project-ref uyfgnfrnbcrabwdboqic
 npx supabase migration new <name>   # write SQL, then:
 npx supabase db push
 ```
+
+## Builds (TestFlight)
+
+App ID `nz.sleuth.app`. Builds use EAS (`eas.json`):
+
+```bash
+npm install -g eas-cli
+eas login
+eas build --platform ios --profile production
+eas submit --platform ios
+```
+
+Supabase settings to keep in step with the app (Authentication > URL Configuration): Site URL `sleuth://`, Redirect URLs `sleuth://**` and `exp://**` (password reset links).
+
+The `Supabase keep-alive` GitHub Action pings the database every 3 days so the Free plan doesn't pause it.

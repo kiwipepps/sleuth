@@ -33,18 +33,35 @@ export default function DebriefScreen({ gameId, onBack }) {
                     `)
                     .eq('game_id', gameId);
 
+                // 3. Final standings recorded by the server when the game ended:
+                //    most missions completed, then most catches, then fewest failed.
+                const { data: standings } = await supabase
+                    .from('game_results')
+                    .select('participant_id, place, missions_completed, missions_failed, catches')
+                    .eq('game_id', gameId);
+                const byParticipant = Object.fromEntries((standings || []).map(r => [r.participant_id, r]));
+
                 if (data) {
-                    // 3. Process and map the correct names based on game mode
-                    const processed = data.map(p => ({
-                        id: p.id,
-                        name: game?.is_local
-                            ? (p.manual_name || 'Unknown Agent')
-                            : (p.profiles?.username || 'Unknown Agent'),
-                        score: p.user_missions?.filter(m => m.completed).length || 0,
-                        total: p.user_missions?.length || 0,
-                        missions: p.user_missions || []
-                    })).sort((a, b) => b.score - a.score);
-                    
+                    const processed = data.map(p => {
+                        const r = byParticipant[p.id];
+                        const missions = p.user_missions || [];
+                        return {
+                            id: p.id,
+                            name: game?.is_local
+                                ? (p.manual_name || 'Unknown Agent')
+                                : (p.profiles?.username || 'Unknown Agent'),
+                            score: r ? r.missions_completed : missions.filter(m => m.completed).length,
+                            failed: r ? r.missions_failed : missions.filter(m => m.status === 'failed').length,
+                            catches: r ? r.catches : 0,
+                            place: r ? r.place : null,
+                            total: missions.length,
+                            missions,
+                        };
+                    }).sort((a, b) =>
+                        (a.place ?? 99) - (b.place ?? 99) ||
+                        b.score - a.score || b.catches - a.catches || a.failed - b.failed
+                    );
+
                     setResults(processed);
                 }
             } catch (error) {
@@ -78,11 +95,13 @@ export default function DebriefScreen({ gameId, onBack }) {
                 renderItem={({ item, index }) => (
                     <View style={styles.card}>
                         <View style={styles.rankBadge}>
-                            <Text style={styles.rankText}>{index + 1}</Text>
+                            <Text style={styles.rankText}>{item.place ?? index + 1}</Text>
                         </View>
                         <View style={{ flex: 1 }}>
                             <Text style={styles.name}>{item.name}</Text>
-                            <Text style={styles.subText}>{item.score} / {item.total} Objectives Met</Text>
+                            <Text style={styles.subText}>
+                                {item.score} / {item.total} missions · {item.catches} {item.catches === 1 ? 'catch' : 'catches'}
+                            </Text>
                         </View>
                         <View style={styles.scoreContainer}>
                             <Text style={styles.percentage}>
