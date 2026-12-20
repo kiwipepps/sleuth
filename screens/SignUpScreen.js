@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import {
-    StyleSheet, Text, View, TextInput, TouchableOpacity,
-    ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView
-} from 'react-native';
+import { StyleSheet, View, KeyboardAvoidingView, Platform, ScrollView, Pressable, ActivityIndicator } from 'react-native';
 import { Alert } from '../utils/alert';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../supabase';
+import { Screen, Txt, Field, Button } from '../components/ui';
+import { AuthMasthead } from './LoginScreen';
+import { colors, fonts, space } from '../theme';
 
 export default function SignUpScreen({ onLoginLink }) {
     const [firstName, setFirstName] = useState('');
@@ -41,16 +41,16 @@ export default function SignUpScreen({ onLoginLink }) {
 
     async function handleSignUp() {
         if (!firstName || !lastName || !username || !email || !password || !confirmPassword) {
-            return Alert.alert("Error", "All fields are required to register an agent.");
+            return Alert.alert("Error", "Fill in every field to create your account.");
         }
 
         const handle = username.toLowerCase().trim();
         if (handle.length < 3 || handle.length > 15 || !/^[a-z0-9_]+$/.test(handle)) {
-            return Alert.alert("Error", "Agent Handle must be 3–15 characters: letters, numbers and underscores only.");
+            return Alert.alert("Error", "Codenames are 3–15 characters: letters, numbers and underscores only.");
         }
 
         if (isUsernameAvailable === false) {
-            return Alert.alert("Error", "This Agent Handle is already taken.");
+            return Alert.alert("Error", "That codename is already taken.");
         }
 
         if (password !== confirmPassword) {
@@ -58,7 +58,7 @@ export default function SignUpScreen({ onLoginLink }) {
         }
 
         if (password.length < 6) {
-            return Alert.alert("Error", "Security protocol requires at least 6 characters.");
+            return Alert.alert("Error", "Passwords need at least 6 characters.");
         }
 
         setLoading(true);
@@ -80,7 +80,7 @@ export default function SignUpScreen({ onLoginLink }) {
                 // reports as a generic "Database error saving new user".
                 if (error.code === '23505' || /database error saving new user/i.test(error.message || '')) {
                     setIsUsernameAvailable(false);
-                    throw new Error("That Agent Handle was just taken. Please choose another.");
+                    throw new Error("That codename was just taken. Please choose another.");
                 }
                 throw error;
             }
@@ -94,114 +94,60 @@ export default function SignUpScreen({ onLoginLink }) {
         }
     }
 
+    const handleState = checkingUsername ? 'checking' : isUsernameAvailable === true ? 'ok' : isUsernameAvailable === false ? 'taken' : null;
+    const confirmState = confirmPassword.length ? (password === confirmPassword ? 'ok' : 'bad') : null;
+
     return (
-        <KeyboardAvoidingView 
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'} 
-            style={styles.container}
-        >
-            <ScrollView contentContainerStyle={styles.scrollInner} showsVerticalScrollIndicator={false}>
-                <Text style={styles.logo}>sleuth.</Text>
-                <Text style={styles.subtitle}>Create your agent profile.</Text>
+        <Screen edges={['top', 'bottom']}>
+            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+                <ScrollView contentContainerStyle={styles.inner} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+                    <AuthMasthead subtitle="Open your agent file." />
 
-                <View style={styles.nameRow}>
-                    <TextInput
-                        placeholder="First Name"
-                        style={[styles.input, styles.halfInput]}
-                        onChangeText={setFirstName}
-                        value={firstName}
-                    />
-                    <TextInput
-                        placeholder="Last Name"
-                        style={[styles.input, styles.halfInput]}
-                        onChangeText={setLastName}
-                        value={lastName}
-                    />
-                </View>
-
-                <View style={styles.inputWrapper}>
-                    <TextInput
-                        placeholder="Agent Handle (Username)"
-                        style={[styles.input, 
-                            isUsernameAvailable === false && {borderColor: '#ff3b30'},
-                            isUsernameAvailable === true && {borderColor: '#4CAF50'}
-                        ]}
-                        onChangeText={setUsername}
-                        value={username}
-                        autoCapitalize="none"
-                    />
-                    <View style={styles.statusIcon}>
-                        {checkingUsername ? <ActivityIndicator size="small" /> : (
-                            isUsernameAvailable === true && <Ionicons name="checkmark-circle" size={24} color="#4CAF50" />
-                        )}
-                        {isUsernameAvailable === false && <Ionicons name="close-circle" size={24} color="#ff3b30" />}
+                    <View style={styles.nameRow}>
+                        <Field label="First name" style={{ flex: 1 }} value={firstName} onChangeText={setFirstName} textContentType="givenName" autoComplete="given-name" />
+                        <Field label="Last name" style={{ flex: 1 }} value={lastName} onChangeText={setLastName} textContentType="familyName" autoComplete="family-name" />
                     </View>
-                </View>
 
-                <TextInput
-                    placeholder="Email Address"
-                    style={styles.input}
-                    onChangeText={setEmail}
-                    value={email}
-                    autoCapitalize="none"
-                    keyboardType="email-address"
-                />
-
-                <TextInput
-                    placeholder="Secret Password"
-                    style={styles.input}
-                    secureTextEntry
-                    onChangeText={setPassword}
-                    value={password}
-                />
-
-                <View style={styles.inputWrapper}>
-                    <TextInput
-                        placeholder="Confirm Secret Password"
-                        style={[styles.input, 
-                            confirmPassword.length > 0 && password !== confirmPassword && {borderColor: '#ff3b30'},
-                            confirmPassword.length > 0 && password === confirmPassword && {borderColor: '#4CAF50'}
-                        ]}
-                        secureTextEntry
-                        onChangeText={setConfirmPassword}
-                        value={confirmPassword}
-                    />
-                    <View style={styles.statusIcon}>
-                        {confirmPassword.length > 0 && (
-                            password === confirmPassword 
-                            ? <Ionicons name="shield-checkmark" size={24} color="#4CAF50" />
-                            : <Ionicons name="alert-circle" size={24} color="#ff3b30" />
-                        )}
+                    <View>
+                        <Field label="Codename (username)" placeholder="3–15 letters, numbers or _" value={username} onChangeText={setUsername}
+                            autoCapitalize="none" autoCorrect={false} maxLength={15}
+                            inputStyle={handleState === 'ok' ? { borderColor: colors.success } : handleState === 'taken' ? { borderColor: colors.danger } : null} />
+                        <View style={styles.status}>
+                            {handleState === 'checking' && <ActivityIndicator size="small" color={colors.muted} />}
+                            {handleState === 'ok' && <Ionicons name="checkmark-circle" size={22} color={colors.success} />}
+                            {handleState === 'taken' && <Ionicons name="close-circle" size={22} color={colors.danger} />}
+                        </View>
+                        {handleState === 'taken' && <Txt variant="caption" color={colors.danger} style={{ marginTop: 6 }}>That codename is taken.</Txt>}
                     </View>
-                </View>
 
-                <TouchableOpacity style={styles.button} onPress={handleSignUp} disabled={loading}>
-                    {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Register Agent</Text>}
-                </TouchableOpacity>
+                    <Field label="Email" placeholder="you@example.com" value={email} onChangeText={setEmail}
+                        autoCapitalize="none" keyboardType="email-address" textContentType="emailAddress" autoComplete="email" />
+                    <Field label="Password" placeholder="At least 6 characters" value={password} onChangeText={setPassword}
+                        secureTextEntry textContentType="newPassword" autoComplete="new-password" />
+                    <View>
+                        <Field label="Confirm password" value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry
+                            textContentType="newPassword"
+                            inputStyle={confirmState === 'ok' ? { borderColor: colors.success } : confirmState === 'bad' ? { borderColor: colors.danger } : null} />
+                        <View style={styles.status}>
+                            {confirmState === 'ok' && <Ionicons name="shield-checkmark" size={22} color={colors.success} />}
+                            {confirmState === 'bad' && <Ionicons name="alert-circle" size={22} color={colors.danger} />}
+                        </View>
+                    </View>
 
-                <TouchableOpacity onPress={onLoginLink} style={styles.linkContainer}>
-                    <Text style={styles.linkText}>Already an agent? <Text style={styles.linkBold}>Sign In</Text></Text>
-                </TouchableOpacity>
-            </ScrollView>
-        </KeyboardAvoidingView>
+                    <Button title="Create account" onPress={handleSignUp} loading={loading} style={{ marginTop: space.sm }} />
+
+                    <Pressable onPress={onLoginLink} style={styles.switch} accessibilityRole="link">
+                        <Txt variant="small">Already an agent? <Txt variant="small" color={colors.accent} style={{ fontFamily: fonts.bold }}>Sign in</Txt></Txt>
+                    </Pressable>
+                </ScrollView>
+            </KeyboardAvoidingView>
+        </Screen>
     );
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#fff' },
-    scrollInner: { justifyContent: 'center', alignItems: 'center', padding: 30, paddingTop: 60 },
-    logo: { fontSize: 64, fontWeight: '900', marginBottom: 10, letterSpacing: -4 },
-    subtitle: { fontSize: 18, color: '#666', marginBottom: 40, fontWeight: '500' },
-    nameRow: { flexDirection: 'row', justifyContent: 'space-between', width: '100%' },
-    halfInput: { width: '48%' },
-    inputWrapper: { width: '100%', position: 'relative' },
-    input: {
-        width: '100%', borderWidth: 2, borderColor: '#f0f0f0', backgroundColor: '#f9f9f9',
-        padding: 20, borderRadius: 16, marginBottom: 15, fontSize: 16
-    },
-    statusIcon: { position: 'absolute', right: 15, top: 20 },
-    button: { backgroundColor: '#000', padding: 22, borderRadius: 18, width: '100%', alignItems: 'center', marginTop: 10 },
-    buttonText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
-    linkContainer: { marginTop: 25 },
-    linkText: { fontSize: 16, color: '#666' },
-    linkBold: { color: '#007AFF', fontWeight: 'bold' }
+    inner: { flexGrow: 1, justifyContent: 'center', padding: space.xl, paddingTop: space.xxl, gap: space.lg },
+    nameRow: { flexDirection: 'row', gap: 10 },
+    status: { position: 'absolute', right: 14, top: 39 },
+    switch: { alignItems: 'center', paddingVertical: space.md },
 });

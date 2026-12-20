@@ -10,7 +10,7 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#111214"
     },
     "ios": {
       "supportsTablet": false,
@@ -58,6 +58,7 @@
           "project": "react-native"
         }
       ]
-    ]
+    ],
+    "backgroundColor": "#111214"
   }
 }

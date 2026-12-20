@@ -3,7 +3,9 @@
 import * as Linking from 'expo-linking';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
+import { Screen, Txt, Label, Field, Button } from '../components/ui';
+import { colors, space } from '../theme';
 import { supabase } from '../supabase';
 import { Alert } from '../utils/alert';
 import { parseRecoveryTokens } from '../utils/passwordReset';
@@ -46,39 +48,32 @@ export default function ResetPasswordRoute() {
     };
 
     return (
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.container}>
-            <View style={styles.inner}>
-                <Text style={styles.title}>New password</Text>
-                {error ? (
-                    <>
-                        <Text style={styles.sub}>{error}</Text>
-                        <TouchableOpacity style={styles.button} onPress={() => router.replace('/(auth)/login')}>
-                            <Text style={styles.buttonText}>Back to login</Text>
-                        </TouchableOpacity>
-                    </>
-                ) : !ready ? (
-                    <ActivityIndicator size="large" color="#000" />
-                ) : (
-                    <>
-                        <Text style={styles.sub}>Choose a new password for your agent account.</Text>
-                        <TextInput placeholder="New password" style={styles.input} secureTextEntry onChangeText={setPassword} autoComplete="new-password" />
-                        <TextInput placeholder="Confirm new password" style={styles.input} secureTextEntry onChangeText={setConfirm} autoComplete="new-password" />
-                        <TouchableOpacity style={styles.button} onPress={save} disabled={saving}>
-                            {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Save password</Text>}
-                        </TouchableOpacity>
-                    </>
-                )}
-            </View>
-        </KeyboardAvoidingView>
+        <Screen edges={['top', 'bottom']}>
+            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+                <View style={styles.inner}>
+                    <Label>Security clearance</Label>
+                    <Txt variant="title">New password</Txt>
+                    {error ? (
+                        <>
+                            <Txt variant="small">{error}</Txt>
+                            <Button title="Back to sign in" onPress={() => router.replace('/(auth)/login')} />
+                        </>
+                    ) : !ready ? (
+                        <ActivityIndicator size="large" color={colors.accent} />
+                    ) : (
+                        <>
+                            <Txt variant="small">Choose a new password for your agent account.</Txt>
+                            <Field label="New password" secureTextEntry onChangeText={setPassword} autoComplete="new-password" textContentType="newPassword" />
+                            <Field label="Confirm new password" secureTextEntry onChangeText={setConfirm} autoComplete="new-password" textContentType="newPassword" />
+                            <Button title="Save password" onPress={save} loading={saving} />
+                        </>
+                    )}
+                </View>
+            </KeyboardAvoidingView>
+        </Screen>
     );
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#fff' },
-    inner: { flex: 1, justifyContent: 'center', padding: 30 },
-    title: { fontSize: 32, fontWeight: '900', marginBottom: 10 },
-    sub: { fontSize: 16, color: '#666', marginBottom: 30 },
-    input: { width: '100%', borderWidth: 2, borderColor: '#f0f0f0', backgroundColor: '#f9f9f9', padding: 20, borderRadius: 16, marginBottom: 15, fontSize: 16 },
-    button: { backgroundColor: '#000', padding: 22, borderRadius: 18, width: '100%', alignItems: 'center', marginTop: 10 },
-    buttonText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
+    inner: { flex: 1, justifyContent: 'center', padding: space.xl, gap: space.lg },
 });

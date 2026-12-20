@@ -1,167 +1,193 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { View, StyleSheet, ScrollView, Share } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase } from '../supabase';
+import { TopBar, Txt, Label, Card, Button, Loading, EmptyState } from '../components/ui';
+import { colors, fonts, space, radius } from '../theme';
+import { ordinal } from '../utils/cases';
+import { attachPackNames } from '../utils/packs';
 
+// Results: podium, how a tie was broken, every agent's declassified missions, and the case log.
 export default function DebriefScreen({ gameId, onBack }) {
+    const insets = useSafeAreaInsets();
+    const [game, setGame] = useState(null);
     const [results, setResults] = useState([]);
+    const [events, setEvents] = useState([]);
+    const [closedAt, setClosedAt] = useState(null);
+    const [myParticipant, setMyParticipant] = useState(null);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        const fetchResults = async () => {
+        (async () => {
             try {
-                // 0. Make sure an expired game is marked completed, so everyone's
-                //    missions become visible for scoring
+                // Make sure an expired game is marked completed, so everyone's missions become visible
                 await supabase.rpc('complete_game_if_expired', { p_game_id: gameId });
-
-                // 1. Check if the game is local or online
-                const { data: game } = await supabase
-                    .from('games')
-                    .select('is_local')
-                    .eq('id', gameId)
-                    .single();
-
-                // 2. Fetch participants WITH their profile data for online mode
-                const { data } = await supabase
-                    .from('game_participants')
-                    .select(`
-                        id,
-                        manual_name,
-                        profiles(username),
-                        user_missions(id, completed, status, mission_library(task_description))
-                    `)
-                    .eq('game_id', gameId);
-
-                // 3. Final standings recorded by the server when the game ended:
-                //    most missions completed, then most catches, then fewest failed.
-                const { data: standings } = await supabase
-                    .from('game_results')
-                    .select('participant_id, place, missions_completed, missions_failed, catches')
-                    .eq('game_id', gameId);
-                const byParticipant = Object.fromEntries((standings || []).map(r => [r.participant_id, r]));
-
-                if (data) {
-                    const processed = data.map(p => {
-                        const r = byParticipant[p.id];
-                        const missions = p.user_missions || [];
-                        return {
-                            id: p.id,
-                            name: game?.is_local
-                                ? (p.manual_name || 'Unknown Agent')
-                                : (p.profiles?.username || 'Unknown Agent'),
-                            score: r ? r.missions_completed : missions.filter(m => m.completed).length,
-                            failed: r ? r.missions_failed : missions.filter(m => m.status === 'failed').length,
-                            catches: r ? r.catches : 0,
-                            place: r ? r.place : null,
-                            total: missions.length,
-                            missions,
-                        };
-                    }).sort((a, b) =>
-                        (a.place ?? 99) - (b.place ?? 99) ||
-                        b.score - a.score || b.catches - a.catches || a.failed - b.failed
-                    );
-
-                    setResults(processed);
-                }
-            } catch (error) {
-                console.error("Error fetching debrief:", error);
+                const { data: { user } } = await supabase.auth.getUser();
+                const [{ data: g }, { data: parts }, { data: standings }, { data: ev }] = await Promise.all([
+                    supabase.from('games').select('id, game_name, is_local, end_time, host_id, pack_id').eq('id', gameId).single(),
+                    supabase.from('game_participants')
+                        .select('id, user_id, manual_name, profiles(username), user_missions(id, completed, status, created_at, mission_library(task_description))')
+                        .eq('game_id', gameId),
+                    supabase.from('game_results').select('participant_id, place, missions_completed, missions_failed, catches, recorded_at').eq('game_id', gameId),
+                    supabase.from('game_events').select('*').eq('game_id', gameId).order('created_at', { ascending: false }).limit(50),
+                ]);
+                if (g) await attachPackNames(g);
+                setGame(g);
+                setEvents(ev || []);   // empty if the feed table isn't set up yet
+                const byP = Object.fromEntries((standings || []).map(r => [r.participant_id, r]));
+                setClosedAt(standings?.[0]?.recorded_at || g?.end_time);
+                const rows = (parts || []).map(p => {
+                    const r = byP[p.id];
+                    const missions = [...(p.user_missions || [])].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+                    return {
+                        id: p.id,
+                        userId: p.user_id,
+                        name: (g?.is_local ? p.manual_name : p.profiles?.username) || 'Agent',
+                        score: r ? r.missions_completed : missions.filter(m => m.completed).length,
+                        failed: r ? r.missions_failed : missions.filter(m => m.status === 'failed').length,
+                        catches: r ? r.catches : 0,
+                        place: r ? r.place : null,
+                        total: missions.length,
+                        missions,
+                    };
+                }).sort((a, b) => (a.place ?? 99) - (b.place ?? 99) || b.score - a.score || b.catches - a.catches || a.failed - b.failed);
+                rows.forEach((r, i) => { if (r.place == null) r.place = i + 1; });
+                setResults(rows);
+                setMyParticipant(rows.find(r => r.userId === user?.id) || null);
+            } catch (e) {
+                console.error('Error fetching debrief:', e);
             } finally {
                 setLoading(false);
             }
-        };
-        
-        fetchResults();
+        })();
     }, [gameId]);
 
-    if (loading) return <View style={styles.center}><ActivityIndicator color="#000" /></View>;
+    if (loading) return <Loading />;
+
+    const share = () => {
+        const lines = results.slice(0, 5).map(r => `${ordinal(r.place)} ${r.name} · ${r.score}/${r.total} missions · ${r.catches} caught`);
+        Share.share({ message: `Sleuth debrief: ${game?.game_name}\n${lines.join('\n')}` }).catch(() => {});
+    };
+
+    const podium = [results[1], results[0], results[2]];   // 2nd, 1st, 3rd
+    const tie = tieNote(results);
+    const closed = closedAt ? new Date(closedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
 
     return (
-        <SafeAreaView style={styles.container} edges={['top']}>
-            <View style={styles.header}>
-                <View>
-                    <Text style={styles.headerLabel}>Operation Concluded</Text>
-                    <Text style={styles.headerTitle}>Intelligence Debrief</Text>
-                </View>
-                <TouchableOpacity onPress={onBack} style={styles.closeBtn}>
-                    <Ionicons name="close" size={28} color="#000" />
-                </TouchableOpacity>
+        <View style={[styles.container, { paddingTop: insets.top }]}>
+            <TopBar onBack={onBack} icon="close" backLabel="Close debrief" right={<Label>Case closed{closed ? ` · ${closed}` : ''}</Label>} />
+            <View style={styles.titleBlock}>
+                <Txt variant="title" style={{ fontSize: 28 }}>Debrief</Txt>
+                <Txt variant="small">{[game?.game_name, game?.mission_packs?.name].filter(Boolean).join(' · ')}</Txt>
             </View>
 
-            <FlatList
-                data={results}
-                keyExtractor={(item) => item.id}
-                contentContainerStyle={{ padding: 20 }}
-                renderItem={({ item, index }) => (
-                    <View style={styles.card}>
-                        <View style={styles.rankBadge}>
-                            <Text style={styles.rankText}>{item.place ?? index + 1}</Text>
-                        </View>
-                        <View style={{ flex: 1 }}>
-                            <Text style={styles.name}>{item.name}</Text>
-                            <Text style={styles.subText}>
-                                {item.score} / {item.total} missions · {item.catches} {item.catches === 1 ? 'catch' : 'catches'}
-                            </Text>
-                        </View>
-                        <View style={styles.scoreContainer}>
-                            <Text style={styles.percentage}>
-                                {item.total > 0 ? Math.round((item.score / item.total) * 100) : 0}%
-                            </Text>
-                        </View>
-                        {item.missions.length > 0 && (
-                            <View style={styles.missionList}>
-                                {item.missions.map(m => (
-                                    <View key={m.id} style={styles.missionRow}>
-                                        <Ionicons
-                                            name={m.status === 'failed' ? 'close-circle' : m.completed ? 'checkmark-circle' : 'ellipse-outline'}
-                                            size={18}
-                                            color={m.status === 'failed' ? '#ff3b30' : m.completed ? '#4CAF50' : '#bbb'}
-                                        />
-                                        <Text style={[styles.missionText, m.status === 'failed' && styles.missionFailed]}>
-                                            {m.mission_library?.task_description}
-                                        </Text>
-                                    </View>
-                                ))}
-                            </View>
-                        )}
+            {results.length === 0 ? (
+                <EmptyState title="No agent files" body="Nobody was dealt missions in this operation." />
+            ) : (
+                <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+                    <View style={styles.podium}>
+                        {podium.map((r, i) => r ? <Step key={r.id} r={r} first={i === 1} height={i === 1 ? 92 : i === 0 ? 66 : 48} me={r.id === myParticipant?.id} /> : <View key={i} style={{ flex: 1 }} />)}
                     </View>
-                )}
-                ListEmptyComponent={
-                    <View style={styles.center}>
-                        <Text style={styles.subText}>No agent intelligence found for this operation.</Text>
+                    {tie ? <Txt variant="caption">{tie}</Txt> : null}
+                    {myParticipant && myParticipant.place > 3 && (
+                        <Txt variant="small">You placed {ordinal(myParticipant.place)} · {myParticipant.score}/{myParticipant.total} missions · {myParticipant.catches} caught</Txt>
+                    )}
+
+                    <View style={{ gap: 10 }}>
+                        <Label style={{ fontSize: 11 }}>Declassified files</Label>
+                        {results.map(r => (
+                            <Card key={r.id} style={styles.file}>
+                                <View style={styles.fileHead}>
+                                    <Txt style={{ fontFamily: fonts.bold, fontSize: 15, flex: 1 }} numberOfLines={1}>
+                                        {ordinal(r.place)}  {r.name}{r.id === myParticipant?.id ? ' (you)' : ''}
+                                    </Txt>
+                                    <Txt style={styles.fileScore} color={r.place === 1 ? colors.accent : colors.muted}>{r.score}/{r.total} · {r.catches} caught</Txt>
+                                </View>
+                                {r.missions.map(m => {
+                                    const mark = m.status === 'failed' ? '✕' : m.completed ? '✓' : '·';
+                                    const markColor = m.status === 'failed' ? colors.danger : m.completed ? colors.success : colors.muted;
+                                    return (
+                                        <View key={m.id} style={styles.missionRow}>
+                                            <Txt style={{ fontFamily: fonts.mono, width: 14 }} color={markColor}>{mark}</Txt>
+                                            <Txt style={[styles.missionText, !m.completed && { color: colors.muted }, m.status === 'failed' && { textDecorationLine: 'line-through' }]}>
+                                                {m.mission_library?.task_description}
+                                            </Txt>
+                                        </View>
+                                    );
+                                })}
+                            </Card>
+                        ))}
                     </View>
-                }
-            />
-        </SafeAreaView>
+
+                    {events.length > 0 && (
+                        <View style={styles.log}>
+                            <Label style={{ fontSize: 11 }}>Case log</Label>
+                            {events.map(e => (
+                                <Txt key={e.id} style={styles.logLine} color={e.kind === 'agent_exposed' ? colors.danger : e.kind === 'false_report' ? colors.muted : colors.textDim}>
+                                    {new Date(e.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}  {
+                                        e.kind === 'mission_completed' ? `${e.actor_name} completed a mission`
+                                            : e.kind === 'agent_exposed' ? `${e.target_name} was exposed by ${e.actor_name}`
+                                            : `${e.actor_name} made a wrong call on ${e.target_name}`}
+                                </Txt>
+                            ))}
+                        </View>
+                    )}
+                </ScrollView>
+            )}
+
+            <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+                <Button title="Share result" variant="secondary" icon="share-outline" style={styles.footerBtn} onPress={share} />
+                <Button title="Done" style={styles.footerBtn} onPress={onBack} />
+            </View>
+        </View>
     );
 }
 
+function Step({ r, first, height, me }) {
+    return (
+        <View style={styles.step}>
+            {first && <View style={styles.topAgent}><Txt style={styles.topAgentText}>TOP AGENT</Txt></View>}
+            <View style={[styles.avatar, first && styles.avatarFirst]}>
+                <Txt style={{ fontFamily: fonts.heavy, fontSize: first ? 18 : 16 }} color={first ? colors.accentText : colors.text}>{r.name.charAt(0).toUpperCase()}</Txt>
+            </View>
+            <Txt style={{ fontFamily: first ? fonts.bold : fonts.semibold, fontSize: 13 }} numberOfLines={1}>{r.name}{me ? ' ★' : ''}</Txt>
+            <View style={[styles.block, { height }, first && styles.blockFirst]}>
+                <Txt style={{ fontFamily: fonts.monoSemibold, fontSize: first ? 22 : 18, lineHeight: first ? 28 : 24 }} color={first ? colors.accent : colors.text}>{r.place}</Txt>
+                <Txt style={{ fontSize: 11 }} color={first ? '#D9C08A' : colors.muted}>{r.score}/{r.total}{r.catches ? ` · ${r.catches} caught` : ''}</Txt>
+            </View>
+        </View>
+    );
+}
+
+// Explain how first place was decided when the top two had the same missions.
+function tieNote(rows) {
+    const [a, b] = rows;
+    if (!a || !b || a.score !== b.score) return null;
+    if (a.place === b.place) return `Dead heat: ${a.name} and ${b.name} share first place.`;
+    if (a.catches !== b.catches) return `Tie on missions: ${a.name} wins on catches (${a.catches} vs ${b.catches}).`;
+    if (a.failed !== b.failed) return `Tie on missions and catches: ${a.name} wins with fewer failed (${a.failed} vs ${b.failed}).`;
+    return null;
+}
+
 const styles = StyleSheet.create({
-    missionList: { width: '100%', marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#eee', gap: 8 },
-    missionRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-    missionText: { flex: 1, fontSize: 14, color: '#333' },
-    missionFailed: { color: '#aaa', textDecorationLine: 'line-through' },
-    container: { flex: 1, backgroundColor: '#fff' },
-    header: { flexDirection: 'row', justifyContent: 'space-between', padding: 25, alignItems: 'center' },
-    headerLabel: { fontSize: 12, fontWeight: '700', color: '#aaa', textTransform: 'uppercase' },
-    headerTitle: { fontSize: 28, fontWeight: '900', color: '#000', letterSpacing: -1 },
-    closeBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#f0f0f0', justifyContent: 'center', alignItems: 'center' },
-    card: { 
-        flexDirection: 'row', 
-        flexWrap: 'wrap',
-        padding: 20, 
-        backgroundColor: '#f9f9f9', 
-        borderRadius: 20, 
-        marginBottom: 12, 
-        alignItems: 'center',
-        borderWidth: 1,
-        borderColor: '#eee'
-    },
-    rankBadge: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#000', justifyContent: 'center', alignItems: 'center', marginRight: 15 },
-    rankText: { color: '#fff', fontWeight: '900', fontSize: 14 },
-    name: { fontSize: 18, fontWeight: '800', color: '#000' },
-    subText: { fontSize: 13, color: '#888', marginTop: 2 },
-    scoreContainer: { alignItems: 'flex-end' },
-    percentage: { fontSize: 20, fontWeight: '900', color: '#4CAF50' },
-    center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 40 }
+    container: { flex: 1, backgroundColor: colors.bg },
+    titleBlock: { paddingHorizontal: space.xl, paddingTop: space.sm, gap: 2 },
+    body: { padding: space.xl, paddingTop: space.lg, gap: 16, paddingBottom: 30 },
+    podium: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, minHeight: 190 },
+    step: { flex: 1, alignItems: 'center', gap: 6 },
+    topAgent: { backgroundColor: colors.accent, borderRadius: 3, paddingHorizontal: 6, paddingVertical: 2, transform: [{ rotate: '-4deg' }] },
+    topAgentText: { fontFamily: fonts.monoSemibold, fontSize: 10, letterSpacing: 2, color: colors.accentText },
+    avatar: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#3A3B40', alignItems: 'center', justifyContent: 'center' },
+    avatarFirst: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.accent },
+    block: { width: '100%', borderTopLeftRadius: 10, borderTopRightRadius: 10, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', gap: 2 },
+    blockFirst: { backgroundColor: '#2A2416', borderColor: colors.accent },
+    file: { padding: 14, gap: 8, borderRadius: radius.lg },
+    fileHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    fileScore: { fontFamily: fonts.mono, fontSize: 12 },
+    missionRow: { flexDirection: 'row', gap: 8 },
+    missionText: { flex: 1, fontSize: 13, lineHeight: 18 },
+    log: { borderRadius: radius.lg, backgroundColor: '#16171A', padding: 14, gap: 6 },
+    logLine: { fontFamily: fonts.mono, fontSize: 12, lineHeight: 17 },
+    footer: { flexDirection: 'row', gap: 10, paddingHorizontal: space.xl, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.divider },
+    footerBtn: { flex: 1, height: 54 },
 });

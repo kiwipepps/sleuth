@@ -1,8 +1,8 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import GameSetupModal from '../screens/GameSetupModal';
-import HomeScreen from '../screens/HomeScreen';
-import { supabase } from '../supabase';
+import GameSetupModal from '../../screens/GameSetupModal';
+import HomeScreen from '../../screens/HomeScreen';
+import { supabase } from '../../supabase';
 
 export default function HomeRoute() {
   const router = useRouter();
