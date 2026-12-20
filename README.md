@@ -25,7 +25,7 @@ The schema lives in `supabase/migrations/`:
 | --- | --- |
 | `20260304000000_baseline.sql` | Snapshot of the schema as originally built in the dashboard |
 | `20261218031441_harden_rls.sql` | Locks down row-level security and adds the game RPCs |
-| `20261220010000_game_rules_v2.sql` | No duplicate missions, game results, pack ownership, live feed switch, account deletion |
+| `20261220004025_game_rules_v2.sql` | No duplicate missions, game results, pack ownership, live feed switch, account deletion |
 
 Game actions go through Postgres functions, so the rules are enforced server-side:
 
