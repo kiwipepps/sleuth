@@ -49,6 +49,14 @@
           "cameraPermission": "Sleuth uses the camera to scan Operation QR codes so you can join games.",
           "microphonePermission": false
         }
+      ],
+      [
+        "@sentry/react-native/expo",
+        {
+          "url": "https://sentry.io/",
+          "organization": "sleuth-wf",
+          "project": "react-native"
+        }
       ]
     ]
   }
