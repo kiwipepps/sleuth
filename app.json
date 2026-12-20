@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "SleuthApp",
-    "slug": "SleuthApp",
+    "name": "Sleuth",
+    "slug": "sleuth",
     "scheme": "sleuth",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -13,7 +13,11 @@
       "backgroundColor": "#ffffff"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": false,
+      "bundleIdentifier": "nz.sleuth.app",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -21,14 +25,39 @@
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
-      }
+      },
+      "package": "nz.sleuth.app"
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
+      "expo-router",
       "@react-native-community/datetimepicker",
-      "expo-router"
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Sleuth uses the camera to scan Operation QR codes so you can join games.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Sleuth uses your photos so you can set a profile picture or an Operation cover image.",
+          "cameraPermission": "Sleuth uses the camera to scan Operation QR codes so you can join games.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "@sentry/react-native/expo",
+        {
+          "url": "https://sentry.io/",
+          "organization": "sleuth-wf",
+          "project": "react-native"
+        }
+      ]
     ]
   }
 }

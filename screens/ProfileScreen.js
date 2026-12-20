@@ -8,6 +8,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { decode } from 'base64-arraybuffer';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../supabase';
+import { sendPasswordReset } from '../utils/passwordReset';
+import * as Sentry from '@sentry/react-native';
 
 // FIX 1: Accept the new resetScrollTick prop from HomeScreen
 export default function ProfileScreen({ resetScrollTick, sessionUser }) {
@@ -119,7 +121,7 @@ export default function ProfileScreen({ resetScrollTick, sessionUser }) {
         Alert.alert("Reset Password", `Send a password reset link to ${user.email}?`, [
             { text: "Cancel", style: "cancel" },
             { text: "Send Email", onPress: async () => {
-                const { error } = await supabase.auth.resetPasswordForEmail(user.email);
+                const { error } = await sendPasswordReset(user.email);
                 if (error) Alert.alert("Error", error.message);
                 else Alert.alert("Sent!", "Check your email for the reset link.");
             }}
@@ -285,6 +287,33 @@ export default function ProfileScreen({ resetScrollTick, sessionUser }) {
         ]);
     };
 
+    // In-app account deletion (required by the App Store). The server removes the
+    // account and everything tied to it; then we clear the session on this device.
+    const handleDeleteAccount = () => {
+        Alert.alert(
+            "Delete your account?",
+            "This permanently deletes your profile, friends, and the operations you host. It can't be undone.",
+            [
+                { text: "Cancel", style: "cancel" },
+                { text: "Delete account", style: "destructive", onPress: async () => {
+                    const { error } = await supabase.rpc('delete_my_account');
+                    if (error) return Alert.alert("Couldn't delete account", error.message);
+                    await supabase.auth.signOut({ scope: 'local' });
+                }},
+            ]
+        );
+    };
+
+    // Development only: send a test error to Sentry to check reporting works.
+    const handleSentryTest = async () => {
+        const dsnSet = !!process.env.EXPO_PUBLIC_SENTRY_DSN;
+        if (!dsnSet) return Alert.alert("Sentry not set up", "EXPO_PUBLIC_SENTRY_DSN is missing from .env. Add it, then restart Expo with -c.");
+        const eventId = Sentry.captureException(new Error(`Sentry test from Sleuth (${new Date().toISOString()})`));
+        const sent = await Sentry.flush();
+        Alert.alert(sent ? "Test error sent" : "Not sent yet",
+            sent ? `Check Sentry > Issues in a minute.\nEvent: ${eventId}` : "Sentry couldn't send it within 5 seconds. Check your connection and try again.");
+    };
+
     const renderDetailRow = (label, value, onEdit) => (
         <View style={styles.detailRow}>
             <Text style={styles.detailLabel}>{label}</Text>
@@ -377,6 +406,14 @@ export default function ProfileScreen({ resetScrollTick, sessionUser }) {
                     {renderDetailRow("Username:", profile.username, () => { setNewUsername(profile.username); setEditModalVisible(true); })}
                     {renderDetailRow("Email:", user.email, null)} 
                     {renderDetailRow("Password:", "**********", handlePasswordReset)}
+                    <TouchableOpacity onPress={handleDeleteAccount} style={styles.deleteAccountBtn}>
+                        <Text style={styles.deleteAccountText}>Delete account</Text>
+                    </TouchableOpacity>
+                    {__DEV__ && (
+                        <TouchableOpacity onPress={handleSentryTest} style={styles.deleteAccountBtn}>
+                            <Text style={[styles.deleteAccountText, { color: '#888' }]}>Send test error to Sentry (dev only)</Text>
+                        </TouchableOpacity>
+                    )}
                 </View>
 
                 <View 
@@ -518,6 +555,8 @@ const styles = StyleSheet.create({
     cameraBadge: { position: 'absolute', bottom: 0, right: 0, backgroundColor: '#e0e0e0', width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center', borderWidth: 4, borderColor: '#fff' },
     detailsContainer: { paddingHorizontal: 30, marginBottom: 30 },
     detailRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 15 },
+    deleteAccountBtn: { alignSelf: 'flex-start', paddingVertical: 8 },
+    deleteAccountText: { fontSize: 14, color: '#ff3b30', fontWeight: '600' },
     detailLabel: { width: 90, fontSize: 14, color: '#000', fontWeight: '500' },
     detailValue: { flex: 1, fontSize: 14, fontWeight: '800', color: '#000' },
     editBtn: { padding: 5, marginLeft: 10 },
