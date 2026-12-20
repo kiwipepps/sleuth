@@ -9,6 +9,7 @@ import { decode } from 'base64-arraybuffer';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../supabase';
 import { sendPasswordReset } from '../utils/passwordReset';
+import * as Sentry from '@sentry/react-native';
 
 // FIX 1: Accept the new resetScrollTick prop from HomeScreen
 export default function ProfileScreen({ resetScrollTick, sessionUser }) {
@@ -303,6 +304,16 @@ export default function ProfileScreen({ resetScrollTick, sessionUser }) {
         );
     };
 
+    // Development only: send a test error to Sentry to check reporting works.
+    const handleSentryTest = async () => {
+        const dsnSet = !!process.env.EXPO_PUBLIC_SENTRY_DSN;
+        if (!dsnSet) return Alert.alert("Sentry not set up", "EXPO_PUBLIC_SENTRY_DSN is missing from .env. Add it, then restart Expo with -c.");
+        const eventId = Sentry.captureException(new Error(`Sentry test from Sleuth (${new Date().toISOString()})`));
+        const sent = await Sentry.flush();
+        Alert.alert(sent ? "Test error sent" : "Not sent yet",
+            sent ? `Check Sentry > Issues in a minute.\nEvent: ${eventId}` : "Sentry couldn't send it within 5 seconds. Check your connection and try again.");
+    };
+
     const renderDetailRow = (label, value, onEdit) => (
         <View style={styles.detailRow}>
             <Text style={styles.detailLabel}>{label}</Text>
@@ -398,6 +409,11 @@ export default function ProfileScreen({ resetScrollTick, sessionUser }) {
                     <TouchableOpacity onPress={handleDeleteAccount} style={styles.deleteAccountBtn}>
                         <Text style={styles.deleteAccountText}>Delete account</Text>
                     </TouchableOpacity>
+                    {__DEV__ && (
+                        <TouchableOpacity onPress={handleSentryTest} style={styles.deleteAccountBtn}>
+                            <Text style={[styles.deleteAccountText, { color: '#888' }]}>Send test error to Sentry (dev only)</Text>
+                        </TouchableOpacity>
+                    )}
                 </View>
 
                 <View 
