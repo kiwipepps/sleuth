@@ -2,6 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { View, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, RefreshControl } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Alert } from '../utils/alert';
+import { refreshFriendRequests } from '../utils/friendRequests';
 import { supabase } from '../supabase';
 import { Screen, Header, Field, Label, Card, Txt, Button, Avatar, EmptyState, Loading } from '../components/ui';
 import { colors, space } from '../theme';
@@ -37,6 +38,7 @@ export default function FriendsScreen() {
                 .sort((a, b) => (a.username || '').localeCompare(b.username || '')));
             setRequests((incoming || []).map(r => ({ rowId: r.id, ...r.profiles })));
             setSent((outgoing || []).map(r => r.friend_id));
+            refreshFriendRequests();
         } catch (e) {
             console.error('Error fetching friends:', e);
         } finally {
@@ -74,6 +76,7 @@ export default function FriendsScreen() {
         const { error } = await supabase.from('friends').delete().eq('id', rowId);
         if (error) return Alert.alert('Error', 'Could not decline the request.');
         setRequests(prev => prev.filter(r => r.rowId !== rowId));
+        refreshFriendRequests();
     };
 
     const remove = (f) => {

@@ -36,6 +36,7 @@ export default function PlayScreen({ gameId, onBack, onGameEnd, userId }) {
     const [reportOpen, setReportOpen] = useState(false);
     const [pendingAccusation, setPendingAccusation] = useState(null);
     const [isSelectingFailure, setIsSelectingFailure] = useState(false);
+    const [waitingReports, setWaitingReports] = useState({});   // local: participantId -> unanswered reports
     const now = useNow();
 
     useEffect(() => { if (gameId) fetchInitialData(); }, [gameId, userId]);
@@ -55,8 +56,8 @@ export default function PlayScreen({ gameId, onBack, onGameEnd, userId }) {
         const sub = supabase.channel(`intel-${gameId}`)
             .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'call_outs', filter: `game_id=eq.${gameId}` },
                 async (p) => {
+                    if (gameData.is_local) return fetchWaitingReports();
                     // Online: if someone reports ME, show the alert straight away
-                    if (gameData.is_local) return;
                     const me = participants.find(x => x.user_id === userId);
                     if (me && p.new.target_id === me.id) {
                         const report = await fetchPendingAccusation(me.id);
@@ -76,7 +77,7 @@ export default function PlayScreen({ gameId, onBack, onGameEnd, userId }) {
     // Backstop in case a realtime message is missed
     useEffect(() => {
         if (gameData?.status !== 'active') return;
-        const t = setInterval(() => { fetchGlobalStats(); fetchEvents(); }, 20000);
+        const t = setInterval(() => { fetchGlobalStats(); fetchEvents(); if (gameData?.is_local) fetchWaitingReports(); }, 20000);
         return () => clearInterval(t);
     }, [gameData?.status]);
 
@@ -139,6 +140,7 @@ export default function PlayScreen({ gameId, onBack, onGameEnd, userId }) {
             if (game.is_local) {
                 setIsBriefingMode(true);
                 setActiveParticipant(null);
+                fetchWaitingReports();
             } else {
                 const me = parts.find(p => p.user_id === userId);
                 setActiveParticipant(me);
@@ -155,6 +157,14 @@ export default function PlayScreen({ gameId, onBack, onGameEnd, userId }) {
         } finally {
             setLoading(false);
         }
+    }
+
+    // One phone: who has a report waiting for them to answer
+    async function fetchWaitingReports() {
+        const { data } = await supabase.from('call_outs').select('target_id').eq('game_id', gameId).eq('is_resolved', false);
+        const counts = {};
+        (data || []).forEach(r => { counts[r.target_id] = (counts[r.target_id] || 0) + 1; });
+        setWaitingReports(counts);
     }
 
     async function fetchGlobalStats() {
@@ -214,8 +224,9 @@ export default function PlayScreen({ gameId, onBack, onGameEnd, userId }) {
         if (error) return Alert.alert('Report failed', error.message);
         setUserCalloutCount(c => c + 1);
         setReportOpen(false);
+        if (gameData.is_local) fetchWaitingReports();
         Alert.alert('Report filed', gameData.is_local
-            ? `${nameOf(target)} will see it next time they pick up the phone.`
+            ? `${nameOf(target)} gets a “Report waiting” marker on their name and answers it when they next pick up the phone.`
             : `${nameOf(target)} has been asked if you caught them.`);
     };
 
@@ -257,7 +268,7 @@ export default function PlayScreen({ gameId, onBack, onGameEnd, userId }) {
     };
 
     const openAgent = (agent) => { tap(); setMissions([]); setActiveParticipant(agent); setIsBriefingMode(true); };
-    const hideAgent = () => { tap(); setMissions([]); setActiveParticipant(null); setIsBriefingMode(true); };
+    const hideAgent = () => { tap(); setMissions([]); setActiveParticipant(null); setIsBriefingMode(true); fetchWaitingReports(); };
 
     const nameOf = (p) => (gameData?.is_local ? p?.manual_name : p?.profiles?.username) || 'Agent';
 
@@ -301,13 +312,24 @@ export default function PlayScreen({ gameId, onBack, onGameEnd, userId }) {
                 <ScrollView contentContainerStyle={styles.body}>
                     <Txt variant="small">Tap your name, check you’re alone, then read your missions. Hide them before you pass the phone on.</Txt>
                     <View style={{ gap: 8 }}>
-                        {participants.map(p => (
-                            <Card key={p.id} onPress={() => openAgent(p)} style={styles.agentRow} accessibilityLabel={`Open ${nameOf(p)}'s missions`}>
-                                <View style={styles.initial}><Txt style={{ fontFamily: fonts.heavy, fontSize: 14 }}>{nameOf(p).charAt(0).toUpperCase()}</Txt></View>
-                                <Txt variant="subheading" style={{ flex: 1 }}>{nameOf(p)}</Txt>
-                                <Ionicons name="lock-closed-outline" size={18} color={colors.muted} />
-                            </Card>
-                        ))}
+                        {participants.map(p => {
+                            const waiting = waitingReports[p.id] || 0;
+                            return (
+                                <Card key={p.id} onPress={() => openAgent(p)} style={[styles.agentRow, waiting > 0 && styles.agentWaiting]}
+                                    accessibilityLabel={`Open ${nameOf(p)}'s missions${waiting ? `, ${waiting} report waiting` : ''}`}>
+                                    <View style={[styles.initial, waiting > 0 && { backgroundColor: colors.danger }]}>
+                                        <Txt style={{ fontFamily: fonts.heavy, fontSize: 14 }} color={waiting ? '#fff' : colors.text}>{nameOf(p).charAt(0).toUpperCase()}</Txt>
+                                    </View>
+                                    <View style={{ flex: 1, gap: 2 }}>
+                                        <Txt variant="subheading">{nameOf(p)}</Txt>
+                                        {waiting > 0 && <Txt variant="caption" color="#E8A0A3">Pick up the phone</Txt>}
+                                    </View>
+                                    {waiting > 0
+                                        ? <Stamp tone="danger" tilt={-4}>{waiting > 1 ? `${waiting} reports` : 'Report waiting'}</Stamp>
+                                        : <Ionicons name="lock-closed-outline" size={18} color={colors.muted} />}
+                                </Card>
+                            );
+                        })}
                     </View>
                     {intel}
                 </ScrollView>
@@ -615,6 +637,7 @@ const styles = StyleSheet.create({
     reportText: { fontFamily: fonts.bold, fontSize: 17 },
     reportsLeft: { width: 64, height: 56, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
     agentRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, gap: 12 },
+    agentWaiting: { borderColor: colors.danger, backgroundColor: '#1F1416' },
     initial: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#3A3B40', alignItems: 'center', justifyContent: 'center' },
     passBox: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: space.xl },
     passRing: { width: 120, height: 120, borderRadius: 60, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
@@ -626,7 +649,7 @@ const styles = StyleSheet.create({
     hazard: { position: 'absolute', top: 0, left: 0, right: 0, height: 6, flexDirection: 'row', overflow: 'hidden' },
     hazardStripe: { width: 14, height: 6, marginRight: 14, backgroundColor: colors.danger, transform: [{ skewX: '-45deg' }] },
     bigStamp: { borderWidth: 4, borderColor: colors.danger, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 18, transform: [{ rotate: '-6deg' }], marginVertical: 14 },
-    bigStampText: { fontFamily: fonts.monoSemibold, fontSize: 40, letterSpacing: 6, color: colors.danger },
+    bigStampText: { fontFamily: fonts.monoSemibold, fontSize: 40, lineHeight: 50, letterSpacing: 6, color: colors.danger, textAlign: 'center' },
     saw: { marginHorizontal: space.xl, marginTop: 24, borderRadius: 16, backgroundColor: '#241517', borderWidth: 1, borderColor: '#4A2A2D', paddingVertical: 16, paddingHorizontal: 18, gap: 8 },
     exposedExplain: { paddingHorizontal: 26, paddingTop: 22, textAlign: 'center', fontSize: 15, lineHeight: 22, color: '#B98A8C' },
 });

@@ -2,6 +2,7 @@ import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts } from '../../theme';
 import { tap } from '../../components/ui';
+import { useFriendRequestCount, refreshFriendRequests } from '../../utils/friendRequests';
 
 const ICONS = {
   index: ['list', 'list-outline'],
@@ -10,9 +11,10 @@ const ICONS = {
 };
 
 export default function TabLayout() {
+  const requests = useFriendRequestCount();
   return (
     <Tabs
-      screenListeners={{ tabPress: tap }}
+      screenListeners={{ tabPress: () => { tap(); refreshFriendRequests(); } }}
       screenOptions={({ route }) => ({
         headerShown: false,
         sceneStyle: { backgroundColor: colors.bg },
@@ -27,7 +29,12 @@ export default function TabLayout() {
       })}
     >
       <Tabs.Screen name="index" options={{ title: 'Operations' }} />
-      <Tabs.Screen name="friends" options={{ title: 'Friends' }} />
+      <Tabs.Screen name="friends" options={{
+        title: 'Friends',
+        tabBarBadge: requests > 0 ? (requests > 9 ? '9+' : requests) : undefined,
+        tabBarBadgeStyle: { backgroundColor: colors.danger, color: '#fff', fontFamily: fonts.monoSemibold, fontSize: 11 },
+        tabBarAccessibilityLabel: requests > 0 ? `Friends, ${requests} request${requests === 1 ? '' : 's'} waiting` : 'Friends',
+      }} />
       <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
     </Tabs>
   );

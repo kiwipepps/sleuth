@@ -152,7 +152,7 @@ function Step({ r, first, height, me }) {
             </View>
             <Txt style={{ fontFamily: first ? fonts.bold : fonts.semibold, fontSize: 13 }} numberOfLines={1}>{r.name}{me ? ' ★' : ''}</Txt>
             <View style={[styles.block, { height }, first && styles.blockFirst]}>
-                <Txt style={{ fontFamily: fonts.monoSemibold, fontSize: first ? 22 : 18 }} color={first ? colors.accent : colors.text}>{r.place}</Txt>
+                <Txt style={{ fontFamily: fonts.monoSemibold, fontSize: first ? 22 : 18, lineHeight: first ? 28 : 24 }} color={first ? colors.accent : colors.text}>{r.place}</Txt>
                 <Txt style={{ fontSize: 11 }} color={first ? '#D9C08A' : colors.muted}>{r.score}/{r.total}{r.catches ? ` · ${r.catches} caught` : ''}</Txt>
             </View>
         </View>
