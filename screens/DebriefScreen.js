@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { View, StyleSheet, ScrollView, Share } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../supabase';
 import { TopBar, Txt, Label, Card, Button, Loading, EmptyState } from '../components/ui';
 import { colors, fonts, space, radius } from '../theme';
 import { ordinal } from '../utils/cases';
 import { attachPackNames } from '../utils/packs';
+import { StampIn, RiseIn, FadeUp } from '../components/motion';
 
 // Results: podium, how a tie was broken, every agent's declassified missions, and the case log.
 export default function DebriefScreen({ gameId, onBack }) {
@@ -86,7 +88,7 @@ export default function DebriefScreen({ gameId, onBack }) {
             ) : (
                 <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
                     <View style={styles.podium}>
-                        {podium.map((r, i) => r ? <Step key={r.id} r={r} first={i === 1} height={i === 1 ? 92 : i === 0 ? 66 : 48} me={r.id === myParticipant?.id} /> : <View key={i} style={{ flex: 1 }} />)}
+                        {podium.map((r, i) => r ? <Step key={r.id} r={r} first={i === 1} height={i === 1 ? 92 : i === 0 ? 66 : 48} delay={i === 1 ? 300 : i === 0 ? 150 : 0} me={r.id === myParticipant?.id} /> : <View key={i} style={{ flex: 1 }} />)}
                     </View>
                     {tie ? <Txt variant="caption">{tie}</Txt> : null}
                     {myParticipant && myParticipant.place > 3 && (
@@ -104,11 +106,12 @@ export default function DebriefScreen({ gameId, onBack }) {
                                     <Txt style={styles.fileScore} color={r.place === 1 ? colors.accent : colors.muted}>{r.score}/{r.total} · {r.catches} caught</Txt>
                                 </View>
                                 {r.missions.map(m => {
-                                    const mark = m.status === 'failed' ? '✕' : m.completed ? '✓' : '·';
-                                    const markColor = m.status === 'failed' ? colors.danger : m.completed ? colors.success : colors.muted;
+                                    const icon = m.status === 'failed' ? 'close' : m.completed ? 'checkmark' : 'ellipse';
+                                    const markColor = m.status === 'failed' ? colors.danger : m.completed ? colors.success : colors.borderStrong;
+                                    const state = m.status === 'failed' ? 'failed' : m.completed ? 'completed' : 'not done';
                                     return (
-                                        <View key={m.id} style={styles.missionRow}>
-                                            <Txt style={{ fontFamily: fonts.mono, width: 14 }} color={markColor}>{mark}</Txt>
+                                        <View key={m.id} style={styles.missionRow} accessible accessibilityLabel={`${state}: ${m.mission_library?.task_description}`}>
+                                            <Ionicons name={icon} size={icon === 'ellipse' ? 6 : 15} color={markColor} style={{ width: 16, marginTop: icon === 'ellipse' ? 7 : 2, textAlign: 'center' }} />
                                             <Txt style={[styles.missionText, !m.completed && { color: colors.muted }, m.status === 'failed' && { textDecorationLine: 'line-through' }]}>
                                                 {m.mission_library?.task_description}
                                             </Txt>
@@ -143,18 +146,18 @@ export default function DebriefScreen({ gameId, onBack }) {
     );
 }
 
-function Step({ r, first, height, me }) {
+function Step({ r, first, height, delay, me }) {
     return (
-        <View style={styles.step}>
-            {first && <View style={styles.topAgent}><Txt style={styles.topAgentText}>TOP AGENT</Txt></View>}
+        <View style={styles.step} accessible accessibilityLabel={`${ordinal(r.place)} place, ${r.name}${me ? ' (you)' : ''}, ${r.score} of ${r.total} missions, ${r.catches} caught`}>
+            {first && <StampIn delay={850}><View style={styles.topAgent}><Txt style={styles.topAgentText}>TOP AGENT</Txt></View></StampIn>}
             <View style={[styles.avatar, first && styles.avatarFirst]}>
                 <Txt style={{ fontFamily: fonts.heavy, fontSize: first ? 18 : 16 }} color={first ? colors.accentText : colors.text}>{r.name.charAt(0).toUpperCase()}</Txt>
             </View>
             <Txt style={{ fontFamily: first ? fonts.bold : fonts.semibold, fontSize: 13 }} numberOfLines={1}>{r.name}{me ? ' ★' : ''}</Txt>
-            <View style={[styles.block, { height }, first && styles.blockFirst]}>
+            <RiseIn height={height} delay={delay} style={[styles.block, first && styles.blockFirst]}>
                 <Txt style={{ fontFamily: fonts.monoSemibold, fontSize: first ? 22 : 18, lineHeight: first ? 28 : 24 }} color={first ? colors.accent : colors.text}>{r.place}</Txt>
                 <Txt style={{ fontSize: 11 }} color={first ? '#D9C08A' : colors.muted}>{r.score}/{r.total}{r.catches ? ` · ${r.catches} caught` : ''}</Txt>
-            </View>
+            </RiseIn>
         </View>
     );
 }

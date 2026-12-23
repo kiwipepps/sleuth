@@ -184,7 +184,7 @@ export default function Lobby({ gameId, isHost, onBack, userId }) {
                                     {host ? 'HOST' : pending ? 'PENDING' : 'READY'}
                                 </Txt>
                                 {isHost && !host && (
-                                    <Pressable onPress={() => remove(p)} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Remove ${name}`}>
+                                    <Pressable onPress={() => remove(p)} hitSlop={16} accessibilityRole="button" accessibilityLabel={`Remove ${name}`}>
                                         <Ionicons name="close" size={18} color={colors.muted} />
                                     </Pressable>
                                 )}

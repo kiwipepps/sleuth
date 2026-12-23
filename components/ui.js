@@ -21,9 +21,16 @@ export function Screen({ children, edges = ['top'], style }) {
 }
 
 // Text in one of the theme's styles: title, heading, subheading, body, small, caption, label, stat.
+// Larger system text sizes scale up to a cap, so big settings stay readable without breaking layouts.
+const SCALE_CAP = { title: 1.3, heading: 1.4, stat: 1.3, label: 1.25 };
 export function Txt({ variant = 'body', color, style, children, ...rest }) {
   return (
-    <Text style={[type[variant], color && { color }, style]} {...rest}>{children}</Text>
+    <Text
+      style={[type[variant], color && { color }, style]}
+      maxFontSizeMultiplier={SCALE_CAP[variant] || 1.6}
+      accessibilityRole={variant === 'title' ? 'header' : undefined}
+      {...rest}
+    >{children}</Text>
   );
 }
 
@@ -31,7 +38,7 @@ export function Txt({ variant = 'body', color, style, children, ...rest }) {
 const asText = (c) => (Array.isArray(c) ? c.join('') : String(c ?? ''));
 
 export function Label({ children, color, style, right }) {
-  const text = <Text style={[type.label, color && { color }, style]}>{asText(children).toUpperCase()}</Text>;
+  const text = <Text maxFontSizeMultiplier={1.25} style={[type.label, color && { color }, style]}>{asText(children).toUpperCase()}</Text>;
   if (!right) return text;
   return (
     <View style={styles.labelRow}>
@@ -60,13 +67,14 @@ export function Stamp({ children, tone = 'accent', tilt = 0, style }) {
   const c = STAMP_TONES[tone] || tone;
   return (
     <View style={[styles.stamp, { borderColor: tone === 'muted' ? colors.borderStrong : c, transform: [{ rotate: `${tilt}deg` }] }, style]}>
-      <Text style={[styles.stampText, { color: c }]}>{asText(children).toUpperCase()}</Text>
+      <Text maxFontSizeMultiplier={1.2} style={[styles.stampText, { color: c }]}>{asText(children).toUpperCase()}</Text>
     </View>
   );
 }
 
 // Card. variant "dashed" is used for closed cases and empty slots.
-export function Card({ children, style, onPress, onLongPress, variant = 'solid', accessibilityLabel }) {
+// longPressLabel names the hold action for screen readers (e.g. "Delete operation").
+export function Card({ children, style, onPress, onLongPress, longPressLabel, variant = 'solid', accessibilityLabel }) {
   const base = [styles.card, variant === 'dashed' && styles.cardDashed, style];
   if (!onPress && !onLongPress) return <View style={base}>{children}</View>;
   return (
@@ -75,6 +83,8 @@ export function Card({ children, style, onPress, onLongPress, variant = 'solid',
       onLongPress={onLongPress}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      accessibilityActions={onLongPress ? [{ name: 'longpress', label: longPressLabel || 'More options' }] : undefined}
+      onAccessibilityAction={onLongPress ? (e) => { if (e.nativeEvent.actionName === 'longpress') onLongPress(); } : undefined}
       style={({ pressed }) => [...base, pressed && { opacity: 0.8 }]}
     >
       {children}
@@ -105,7 +115,7 @@ export function Button({ title, onPress, variant = 'primary', icon, loading, dis
       {loading ? <ActivityIndicator color={v.text} /> : (
         <>
           {icon && <Ionicons name={icon} size={small ? 16 : 18} color={v.text} />}
-          <Text style={[styles.buttonText, small && { fontSize: 14 }, { color: v.text }]}>{title}</Text>
+          <Text maxFontSizeMultiplier={1.4} numberOfLines={1} adjustsFontSizeToFit style={[styles.buttonText, small && { fontSize: 14 }, { color: v.text }]}>{title}</Text>
         </>
       )}
     </Pressable>
@@ -215,7 +225,7 @@ export function Segmented({ options, value, onChange, style, accessibilityLabel 
             accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={o.a11y || String(o.label)}
             style={[styles.segmentItem, on && styles.segmentOn]}>
             {o.icon ? <Ionicons name={o.icon} size={16} color={on ? colors.accentText : colors.muted} /> : null}
-            <Text style={[styles.segmentText, on && { color: colors.accentText }]} numberOfLines={1}>{o.label}</Text>
+            <Text maxFontSizeMultiplier={1.3} adjustsFontSizeToFit style={[styles.segmentText, on && { color: colors.accentText }]} numberOfLines={1}>{o.label}</Text>
           </Pressable>
         );
       })}

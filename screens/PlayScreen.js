@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, StyleSheet, Modal, ScrollView, Pressable, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, StyleSheet, Modal, ScrollView, Pressable, KeyboardAvoidingView, Platform, AccessibilityInfo } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -10,6 +10,7 @@ import {
     TopBar, Txt, Label, Stamp, Card, Panel, Button, Field, IconButton, Loading, EmptyState, tap,
 } from '../components/ui';
 import { colors, fonts, space, radius } from '../theme';
+import { StampIn, FadeUp } from '../components/motion';
 
 const RED_BG = '#1A0F10';
 
@@ -36,7 +37,8 @@ export default function PlayScreen({ gameId, onBack, onGameEnd, userId }) {
     const [reportOpen, setReportOpen] = useState(false);
     const [pendingAccusation, setPendingAccusation] = useState(null);
     const [isSelectingFailure, setIsSelectingFailure] = useState(false);
-    const [waitingReports, setWaitingReports] = useState({});   // local: participantId -> unanswered reports
+    const [waitingReports, setWaitingReports] = useState({});
+    const [justChanged, setJustChanged] = useState(null);   // mission id whose stamp should land   // local: participantId -> unanswered reports
     const now = useNow();
 
     useEffect(() => { if (gameId) fetchInitialData(); }, [gameId, userId]);
@@ -120,6 +122,8 @@ export default function PlayScreen({ gameId, onBack, onGameEnd, userId }) {
 
     const showAccusation = (report) => {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+        const who = report.game_participants?.profiles?.username || report.game_participants?.manual_name || 'An agent';
+        AccessibilityInfo.announceForAccessibility(`Incoming report. ${who} says they caught you.`);
         setPendingAccusation(report);
     };
 
@@ -197,7 +201,7 @@ export default function PlayScreen({ gameId, onBack, onGameEnd, userId }) {
     const setCompleted = async (mission, value) => {
         const { data, error } = await supabase.from('user_missions').update({ completed: value }).eq('id', mission.id).select();
         if (error || !data?.length) return Alert.alert('Error', 'That change was blocked. Try again.');
-        if (value) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        if (value) { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); setJustChanged(mission.id); }
         setMissions(prev => prev.map(m => m.id === mission.id ? { ...m, completed: value } : m));
         fetchGlobalStats();
     };
@@ -261,6 +265,8 @@ export default function PlayScreen({ gameId, onBack, onGameEnd, userId }) {
         const { data, error } = await supabase.from('user_missions').update({ status: 'failed', completed: false }).eq('id', missionId).select();
         if (error || !data?.length) return Alert.alert('Error', 'Could not mark that mission failed.');
         setIsSelectingFailure(false);
+        setJustChanged(missionId);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
         await fetchMissions(activeParticipant.id);
         fetchGlobalStats();
         const next = await fetchPendingAccusation(activeParticipant.id);
@@ -317,7 +323,7 @@ export default function PlayScreen({ gameId, onBack, onGameEnd, userId }) {
                             return (
                                 <Card key={p.id} onPress={() => openAgent(p)} style={[styles.agentRow, waiting > 0 && styles.agentWaiting]}
                                     accessibilityLabel={`Open ${nameOf(p)}'s missions${waiting ? `, ${waiting} report waiting` : ''}`}>
-                                    <View style={[styles.initial, waiting > 0 && { backgroundColor: colors.danger }]}>
+                                    <View style={[styles.initial, waiting > 0 && { backgroundColor: colors.dangerFill }]}>
                                         <Txt style={{ fontFamily: fonts.heavy, fontSize: 14 }} color={waiting ? '#fff' : colors.text}>{nameOf(p).charAt(0).toUpperCase()}</Txt>
                                     </View>
                                     <View style={{ flex: 1, gap: 2 }}>
@@ -368,7 +374,7 @@ export default function PlayScreen({ gameId, onBack, onGameEnd, userId }) {
             </View>
 
             {missions.length > 0 && (
-                <View style={styles.progress} accessibilityLabel={`${done} of ${missions.length} missions done`}>
+                <View style={styles.progress} accessible accessibilityLabel={`${done} of ${missions.length} missions done`}>
                     {missions.map(m => (
                         <View key={m.id} style={[styles.progressBar, m.completed && { backgroundColor: colors.accent }, m.status === 'failed' && { backgroundColor: colors.danger }]} />
                     ))}
@@ -378,8 +384,10 @@ export default function PlayScreen({ gameId, onBack, onGameEnd, userId }) {
             <ScrollView contentContainerStyle={[styles.body, { gap: 10 }]} showsVerticalScrollIndicator={false}>
                 {missions.length === 0 && <Txt variant="small">No missions dealt yet.</Txt>}
                 {missions.map((m, i) => (
-                    <MissionCard key={m.id} index={i} mission={m} active={active}
-                        onComplete={() => markComplete(m)} onUndo={() => undoComplete(m)} />
+                    <FadeUp key={m.id} delay={i * 60}>
+                        <MissionCard index={i} mission={m} active={active} animate={justChanged === m.id}
+                            onComplete={() => markComplete(m)} onUndo={() => undoComplete(m)} />
+                    </FadeUp>
                 ))}
                 <View style={{ height: 6 }} />
                 {intel}
@@ -409,15 +417,15 @@ export default function PlayScreen({ gameId, onBack, onGameEnd, userId }) {
     );
 }
 
-function MissionCard({ mission, index, active, onComplete, onUndo }) {
+function MissionCard({ mission, index, active, animate, onComplete, onUndo }) {
     const label = `MISSION ${String(index + 1).padStart(2, '0')}`;
     const text = mission.mission_library?.task_description;
     if (mission.status === 'failed') {
         return (
-            <View style={[styles.mission, styles.missionDone]}>
+            <View style={[styles.mission, styles.missionDone]} accessible accessibilityLabel={`${label}, failed. ${text}`}>
                 <View style={styles.missionHead}>
                     <Label>{label}</Label>
-                    <Stamp tone="danger" tilt={-3}>Failed</Stamp>
+                    <StampIn play={animate}><Stamp tone="danger" tilt={-3}>Failed</Stamp></StampIn>
                 </View>
                 <Txt style={styles.missionTextDone}>{text}</Txt>
             </View>
@@ -425,10 +433,13 @@ function MissionCard({ mission, index, active, onComplete, onUndo }) {
     }
     if (mission.completed) {
         return (
-            <Pressable onLongPress={active ? onUndo : undefined} style={[styles.mission, styles.missionDone]} accessibilityHint={active ? 'Hold to undo' : undefined}>
+            <Pressable onLongPress={active ? onUndo : undefined} style={[styles.mission, styles.missionDone]}
+                accessibilityLabel={`${label}, complete. ${text}`} accessibilityHint={active ? 'Hold to undo' : undefined}
+                accessibilityActions={active ? [{ name: 'longpress', label: 'Undo' }] : undefined}
+                onAccessibilityAction={(e) => { if (active && e.nativeEvent.actionName === 'longpress') onUndo(); }}>
                 <View style={styles.missionHead}>
                     <Label>{label}</Label>
-                    <Stamp tone="success" tilt={-3}>Complete</Stamp>
+                    <StampIn play={animate}><Stamp tone="success" tilt={-3}>Complete</Stamp></StampIn>
                 </View>
                 <Txt style={styles.missionTextDone}>{text}</Txt>
             </Pressable>
@@ -515,7 +526,7 @@ function ReportSheet({ visible, onClose, onSubmit, targets, nameOf }) {
                                 const on = target?.id === p.id;
                                 return (
                                     <Pressable key={p.id} onPress={() => { tap(); setTarget(p); }} accessibilityRole="radio" accessibilityState={{ selected: on }}
-                                        style={[styles.chip, on && { backgroundColor: colors.danger, borderColor: colors.danger }]}>
+                                        style={[styles.chip, on && { backgroundColor: colors.dangerFill, borderColor: colors.dangerFill }]}>
                                         <Txt style={{ fontFamily: fonts.semibold }} color={on ? '#fff' : colors.text}>{nameOf(p)}</Txt>
                                     </Pressable>
                                 );
@@ -549,7 +560,7 @@ function ExposedAlert({ report, local, name, onAnswer }) {
                 <View style={styles.hazard}>{Array.from({ length: 20 }).map((_, i) => <View key={i} style={styles.hazardStripe} />)}</View>
                 <View style={{ alignItems: 'center', gap: 16, paddingHorizontal: 26, paddingTop: 50 }}>
                     <Txt variant="label" color={colors.danger} style={{ letterSpacing: 3 }}>INCOMING REPORT · {time}</Txt>
-                    <View style={styles.bigStamp}><Txt style={styles.bigStampText}>EXPOSED?</Txt></View>
+                    <StampIn delay={150}><View style={styles.bigStamp}><Txt style={styles.bigStampText}>EXPOSED?</Txt></View></StampIn>
                     <Txt variant="title" style={{ textAlign: 'center', fontSize: 28, lineHeight: 32 }}>{caller || 'An agent'} says they caught you</Txt>
                 </View>
                 {report.description ? (
@@ -632,8 +643,8 @@ const styles = StyleSheet.create({
     feedLine: { fontFamily: fonts.mono, fontSize: 13, lineHeight: 18 },
     footer: { flexDirection: 'row', gap: 10, alignItems: 'center', paddingHorizontal: space.xl, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.divider },
     footerPlain: { paddingHorizontal: space.xl, paddingTop: 12 },
-    dangerBtn: { height: 56, borderRadius: radius.lg, backgroundColor: colors.danger, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center' },
-    reportBtn: { flex: 1, height: 56, borderRadius: radius.lg, backgroundColor: colors.danger, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center' },
+    dangerBtn: { height: 56, borderRadius: radius.lg, backgroundColor: colors.dangerFill, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center' },
+    reportBtn: { flex: 1, height: 56, borderRadius: radius.lg, backgroundColor: colors.dangerFill, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center' },
     reportText: { fontFamily: fonts.bold, fontSize: 17 },
     reportsLeft: { width: 64, height: 56, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
     agentRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, gap: 12 },
